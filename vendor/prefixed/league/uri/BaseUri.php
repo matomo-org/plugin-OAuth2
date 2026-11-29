@@ -22,6 +22,7 @@ use Matomo\Dependencies\OAuth2\League\Uri\IPv6\Converter as IPv6Converter;
 use Matomo\Dependencies\OAuth2\Psr\Http\Message\UriFactoryInterface;
 use Matomo\Dependencies\OAuth2\Psr\Http\Message\UriInterface as Psr7UriInterface;
 use Stringable;
+use function array_key_last;
 use function array_pop;
 use function array_reduce;
 use function count;
@@ -417,7 +418,11 @@ class BaseUri implements Stringable, JsonSerializable, UriAccess
     protected static final function formatPathWithEmptyBaseQuery(string $path) : string
     {
         $targetSegments = static::getSegments($path);
-        $basename = $targetSegments[array_key_last($targetSegments)];
+        $lastOffset = array_key_last($targetSegments);
+        if (null === $lastOffset) {
+            return './';
+        }
+        $basename = $targetSegments[$lastOffset];
         return '' === $basename ? './' : $basename;
     }
     /**

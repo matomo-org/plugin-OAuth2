@@ -100,7 +100,7 @@ final class UriString
      * @link https://tools.ietf.org/html/rfc3986#section-3.3
      * @var string
      */
-    private const REGEXP_INVALID_PATH = ',^(([^/]*):)(.*)?/,';
+    private const REGEXP_INVALID_PATH = ',^[^/]*:,';
     /**
      * Host and Port splitter regular expression.
      *
@@ -320,7 +320,7 @@ final class UriString
         null !== $baseUriComponents['scheme'] || throw new SyntaxError('The base URI must be an absolute URI or null; If the base URI is null the URI must be an absolute URI.');
         $authority = self::buildAuthority($uriComponents);
         $path = self::removeDotSegments($uriComponents['path']);
-        if ('' !== $path && '/' !== $path[0] && (null !== $authority || $uriComponents['path'] !== $path)) {
+        if ('' !== $path && '/' !== $path[0] && null !== $authority) {
             $path = '/' . $path;
         }
         if (null !== $uriComponents['scheme'] && '' !== $uriComponents['scheme']) {
@@ -332,7 +332,7 @@ final class UriString
         [$resolvedPath, $query] = self::resolvePathAndQuery($uriComponents, $baseUriComponents);
         $baseAuthority = self::buildAuthority($baseUriComponents);
         $path = self::removeDotSegments($resolvedPath);
-        if ('' !== $path && '/' !== $path[0] && (null !== $baseAuthority || $resolvedPath !== $path)) {
+        if ('' !== $path && '/' !== $path[0] && null !== $baseAuthority) {
             $path = '/' . $path;
         }
         return self::buildUri($baseUriComponents['scheme'], $baseAuthority, $path, $query, $uriComponents['fragment']);
@@ -347,6 +347,10 @@ final class UriString
         $path = (string) $path;
         if (!str_contains($path, '.')) {
             return $path;
+        }
+        // RFC3986 §5.2.4 step 2D: a lone "." or ".." is removed, leaving an empty path.
+        if (isset(self::DOT_SEGMENTS[$path])) {
+            return '';
         }
         $reducer = function (array $carry, string $segment) : array {
             if ('..' === $segment) {
