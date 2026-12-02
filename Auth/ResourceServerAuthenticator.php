@@ -9,8 +9,6 @@
 
 namespace Piwik\Plugins\OAuth2\Auth;
 
-use Matomo\Dependencies\OAuth2\Nyholm\Psr7\Factory\Psr17Factory;
-use Matomo\Dependencies\OAuth2\Nyholm\Psr7Server\ServerRequestCreator;
 use Piwik\Access;
 use Piwik\Container\StaticContainer;
 use Piwik\Plugins\OAuth2\Model\ClientModel;
@@ -95,10 +93,7 @@ class ResourceServerAuthenticator
         #[\SensitiveParameter]
         ?string $tokenAuth
     ): ServerRequestInterface {
-        $psr17Factory = new Psr17Factory();
-        $creator = new ServerRequestCreator($psr17Factory, $psr17Factory, $psr17Factory, $psr17Factory);
-
-        $request = $creator->fromGlobals();
+        $request = OAuth2::createServerRequestFromGlobals();
         if (!$request->hasHeader('Authorization') && !empty($tokenAuth)) {
             $request = $request->withHeader('Authorization', 'Bearer ' . $tokenAuth);
         }

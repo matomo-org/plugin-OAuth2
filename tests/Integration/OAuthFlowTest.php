@@ -56,6 +56,8 @@ class OAuthFlowTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
     {
         parent::setUp();
 
+        require_once __DIR__ . '/../Framework/GetAllHeadersStub.php';
+
         OAuth2TestKeys::install();
 
         FakeAccess::clearAccess(true);
@@ -69,6 +71,104 @@ class OAuthFlowTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
             new SystemSettings()
         );
         $this->authCodeModel = new AuthCodeModel();
+    }
+
+    public function tearDown(): void
+    {
+        unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['REDIRECT_HTTP_AUTHORIZATION'], $GLOBALS['oauth2_test_request_headers']);
+        parent::tearDown();
+    }
+
+    private function simulateCgiRequestHeaders(): void
+    {
+        // PHP as CGI/FastCGI does not list the Authorization header in getallheaders()
+        unset($_SERVER['HTTP_AUTHORIZATION']);
+        $GLOBALS['oauth2_test_request_headers'] = ['Host' => 'matomo.example'];
+    }
+
+    public function test_getAuthorizationHeader_readsRedirectHttpAuthorizationSetByApache()
+    {
+        $this->simulateCgiRequestHeaders();
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Bearer redirected-token';
+
+        $this->assertSame('Bearer redirected-token', OAuth2::getAuthorizationHeader());
+    }
+
+    public function test_getAuthorizationHeader_prefersHttpAuthorizationOverRedirectHttpAuthorization()
+    {
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer direct-token';
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Bearer redirected-token';
+
+        $this->assertSame('Bearer direct-token', OAuth2::getAuthorizationHeader());
+    }
+
+    public function test_createServerRequestFromGlobals_addsAuthorizationHeaderForwardedAsRedirectHttpAuthorization()
+    {
+        $this->simulateCgiRequestHeaders();
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Basic ' . base64_encode('client:secret');
+
+        $request = OAuth2::createServerRequestFromGlobals();
+
+        $this->assertSame('Basic ' . base64_encode('client:secret'), $request->getHeaderLine('Authorization'));
+    }
+
+    public function test_createServerRequestFromGlobals_hasNoAuthorizationHeaderWhenNoneWasSent()
+    {
+        unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
+
+        $this->assertFalse(OAuth2::createServerRequestFromGlobals()->hasHeader('Authorization'));
+    }
+
+    public function test_createServerRequestFromGlobals_keepsContentHeadersWhenGetAllHeadersIsTheStub()
+    {
+        unset($GLOBALS['oauth2_test_request_headers']);
+        $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+        $_SERVER['CONTENT_LENGTH'] = '27';
+
+        try {
+            $request = OAuth2::createServerRequestFromGlobals();
+        } finally {
+            unset($_SERVER['CONTENT_TYPE'], $_SERVER['CONTENT_LENGTH']);
+        }
+
+        $this->assertSame('application/x-www-form-urlencoded', $request->getHeaderLine('Content-Type'));
+        $this->assertSame('27', $request->getHeaderLine('Content-Length'));
+    }
+
+    public function test_tokenRequest_acceptsClientSecretBasicWhenHeaderOnlyArrivesAsRedirectHttpAuthorization()
+    {
+        $client = $this->createClientOwnedBy('oauth_basic_auth_owner');
+
+        $this->simulateCgiRequestHeaders();
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Basic ' . base64_encode($client['client']['client_id'] . ':' . $client['secret']);
+
+        $response = $this->serverFactory->makeAuthorizationServer()->respondToAccessTokenRequest(
+            OAuth2::createServerRequestFromGlobals()
+                ->withMethod('POST')
+                ->withParsedBody(['grant_type' => 'client_credentials', 'scope' => 'matomo:write']),
+            new Response()
+        );
+
+        $payload = json_decode((string) $response->getBody(), true);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertNotEmpty($payload['access_token']);
+    }
+
+    public function test_prepareAuthenticationFromToken_usesAuthorizationHeaderForwardedAsRedirectHttpAuthorization()
+    {
+        $client = $this->createConfidentialAuthCodeClient();
+        $payload = $this->exchangeAuthorizationCodeForTokens($client);
+
+        StaticContainer::getContainer()->set('Piwik\Auth', null);
+        $this->simulateCgiRequestHeaders();
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Bearer ' . $payload['access_token'];
+
+        // API\Request::restoreAuthUsingTokenAuth() passes the stored "oauth2:<tokenId>" value, which
+        // is not a JWT, so the request only authenticates through the Authorization header.
+        $authenticator = StaticContainer::get(ResourceServerAuthenticator::class);
+        $authenticator->prepareAuthenticationFromToken('oauth2:some-token-id');
+
+        $this->assertInstanceOf(Oauth2Auth::class, StaticContainer::get('Piwik\Auth'));
     }
 
     public function test_authorizationCodeFlow_returnsAccessAndRefreshTokensForConfidentialClient()

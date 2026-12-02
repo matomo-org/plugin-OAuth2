@@ -9,6 +9,9 @@
 
 namespace Piwik\Plugins\OAuth2;
 
+use Matomo\Dependencies\OAuth2\Nyholm\Psr7\Factory\Psr17Factory;
+use Matomo\Dependencies\OAuth2\Nyholm\Psr7Server\ServerRequestCreator;
+use Matomo\Dependencies\OAuth2\Psr\Http\Message\ServerRequestInterface;
 use Piwik\Access;
 use Piwik\Container\StaticContainer;
 use Piwik\Common;
@@ -606,6 +609,12 @@ class OAuth2 extends Plugin
             return $_SERVER['HTTP_AUTHORIZATION'];
         }
 
+        // Apache puts the header here when a rewrite rule forwards it, which is how it reaches
+        // PHP running as CGI/FastCGI on many shared hosts.
+        if (!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+            return $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+        }
+
         if (function_exists('getallheaders')) {
             $headers = getallheaders();
             if (!empty($headers['Authorization'])) {
@@ -614,6 +623,27 @@ class OAuth2 extends Plugin
         }
 
         return null;
+    }
+
+    /**
+     * Builds the PSR-7 request for the current HTTP request. When the SAPI does not list the
+     * Authorization header among the request headers (PHP as CGI/FastCGI), the header is taken from
+     * the server variables instead, so bearer and HTTP Basic credentials are still seen.
+     */
+    public static function createServerRequestFromGlobals(): ServerRequestInterface
+    {
+        $psr17Factory = new Psr17Factory();
+        $creator = new ServerRequestCreator($psr17Factory, $psr17Factory, $psr17Factory, $psr17Factory);
+
+        $request = $creator->fromGlobals();
+        if (!$request->hasHeader('Authorization')) {
+            $authorizationHeader = self::getAuthorizationHeader();
+            if (!empty($authorizationHeader)) {
+                $request = $request->withHeader('Authorization', $authorizationHeader);
+            }
+        }
+
+        return $request;
     }
 
     private function scopeGrantsAtLeastWrite(?string $scope): bool

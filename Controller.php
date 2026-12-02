@@ -11,7 +11,6 @@ namespace Piwik\Plugins\OAuth2;
 
 use Matomo\Dependencies\OAuth2\Nyholm\Psr7\Factory\Psr17Factory;
 use Matomo\Dependencies\OAuth2\Nyholm\Psr7\Response;
-use Matomo\Dependencies\OAuth2\Nyholm\Psr7Server\ServerRequestCreator;
 use Piwik\Common;
 use Piwik\Log;
 use Piwik\Nonce;
@@ -294,9 +293,7 @@ class Controller extends ControllerAdmin
 
     private function createServerRequest()
     {
-        $psr17Factory = new Psr17Factory();
-        $creator = new ServerRequestCreator($psr17Factory, $psr17Factory, $psr17Factory, $psr17Factory);
-        return $creator->fromGlobals();
+        return OAuth2::createServerRequestFromGlobals();
     }
 
     private function emitResponse(ResponseInterface $response)
