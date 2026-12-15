@@ -54,7 +54,15 @@ class RefreshTokenModel
 
     public function isRevoked(string $tokenId): bool
     {
-        $row = Db::fetchRow('SELECT revoked FROM ' . $this->table . ' WHERE token_id = ?', [$tokenId]);
+        // A refresh token is only valid while its access token exists, as every removal of refresh
+        // tokens reaches them through their access token.
+        $row = Db::fetchRow(
+            'SELECT rt.revoked FROM ' . $this->table . ' rt
+             INNER JOIN ' . Common::prefixTable('oauth2_access_token') . ' at ON at.token_id = rt.access_token_id
+             WHERE rt.token_id = ?',
+            [$tokenId]
+        );
+
         return empty($row) || (bool) $row['revoked'] === true;
     }
 
