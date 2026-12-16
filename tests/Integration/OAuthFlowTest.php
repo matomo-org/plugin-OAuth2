@@ -648,12 +648,29 @@ class OAuthFlowTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
 
     private function assertRefreshTokenIsRejected(array $client, string $refreshToken): void
     {
+        $tokensBefore = $this->snapshotTokens();
+
         try {
             $this->requestTokenRefresh($client, $refreshToken);
             $this->fail('Expected the refresh token to be rejected.');
         } catch (OAuthServerException $e) {
             $this->assertSame('invalid_grant', $e->getErrorType());
         }
+
+        // a refused refresh neither issues nor revokes any token
+        $this->assertSame($tokensBefore, $this->snapshotTokens());
+    }
+
+    private function snapshotTokens(): array
+    {
+        $snapshot = [];
+        foreach (['oauth2_access_token', 'oauth2_refresh_token'] as $table) {
+            $snapshot[$table] = Db::fetchAll(
+                'SELECT token_id, revoked FROM ' . \Piwik\Common::prefixTable($table) . ' ORDER BY token_id'
+            );
+        }
+
+        return $snapshot;
     }
 
     private function deleteUserRowOnly(string $login): void
