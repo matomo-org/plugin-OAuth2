@@ -1,5 +1,8 @@
 ## Changelog
 
+6.1.4
+- Hardened refresh token validation: a refresh token is only accepted while the access token it was issued with still exists. Clients holding such a token need to be authorized again
+
 6.1.3 - 2026-11-30
 - Hardened the consent screen: an application can only be authorized by the user signed in to Matomo in the browser, and the consent form is tied to that user
 - Updated dependencies
