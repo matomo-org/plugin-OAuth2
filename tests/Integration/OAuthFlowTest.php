@@ -115,6 +115,47 @@ class OAuthFlowTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         );
     }
 
+    public function test_refreshTokenFlow_rejectsARefreshTokenWhoseAccessTokenWasRemoved(): void
+    {
+        $client = $this->createConfidentialAuthCodeClient();
+        $tokenPayload = $this->exchangeAuthorizationCodeForTokens($client);
+
+        // Remove only the access token, so that its refresh token is left without one.
+        Db::query(
+            'DELETE FROM ' . \Piwik\Common::prefixTable('oauth2_access_token') . ' WHERE client_id = ?',
+            [$client['client']['client_id']]
+        );
+        $this->assertGreaterThan(0, (int) Db::fetchOne(
+            'SELECT COUNT(*) FROM ' . \Piwik\Common::prefixTable('oauth2_refresh_token') . ' rt
+             LEFT JOIN ' . \Piwik\Common::prefixTable('oauth2_access_token') . ' at ON at.token_id = rt.access_token_id
+             WHERE at.token_id IS NULL'
+        ));
+
+        $this->assertRefreshTokenIsRejected($client, $tokenPayload['refresh_token']);
+    }
+
+    public function test_refreshTokenFlow_rejectsARefreshTokenThatWasAlreadyUsed(): void
+    {
+        $client = $this->createConfidentialAuthCodeClient();
+        $tokenPayload = $this->exchangeAuthorizationCodeForTokens($client);
+
+        $this->assertSame(200, $this->requestTokenRefresh($client, $tokenPayload['refresh_token'])->getStatusCode());
+
+        $this->assertRefreshTokenIsRejected($client, $tokenPayload['refresh_token']);
+    }
+
+    public function test_refreshTokenFlow_rejectsARefreshTokenIssuedToAnotherClient(): void
+    {
+        $client = $this->createConfidentialAuthCodeClient();
+        $otherClient = $this->createConfidentialAuthCodeClient();
+        $tokenPayload = $this->exchangeAuthorizationCodeForTokens($client);
+
+        $this->assertRefreshTokenIsRejected($otherClient, $tokenPayload['refresh_token']);
+
+        // the token stays usable by the client it was issued to
+        $this->assertSame(200, $this->requestTokenRefresh($client, $tokenPayload['refresh_token'])->getStatusCode());
+    }
+
     public function test_confidentialClientDowngradeRevokesPreviouslyIssuedCredentials(): void
     {
         $client = $this->createConfidentialAuthCodeClient();
@@ -590,6 +631,46 @@ class OAuthFlowTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
             ]),
             new Response()
         );
+    }
+
+    private function requestTokenRefresh(array $client, string $refreshToken): Response
+    {
+        return $this->serverFactory->makeAuthorizationServer()->respondToAccessTokenRequest(
+            (new ServerRequest('POST', 'https://matomo.example/token'))->withParsedBody([
+                'grant_type' => 'refresh_token',
+                'client_id' => $client['client']['client_id'],
+                'client_secret' => $client['secret'],
+                'refresh_token' => $refreshToken,
+            ]),
+            new Response()
+        );
+    }
+
+    private function assertRefreshTokenIsRejected(array $client, string $refreshToken): void
+    {
+        $tokensBefore = $this->snapshotTokens();
+
+        try {
+            $this->requestTokenRefresh($client, $refreshToken);
+            $this->fail('Expected the refresh token to be rejected.');
+        } catch (OAuthServerException $e) {
+            $this->assertSame('invalid_grant', $e->getErrorType());
+        }
+
+        // a refused refresh neither issues nor revokes any token
+        $this->assertSame($tokensBefore, $this->snapshotTokens());
+    }
+
+    private function snapshotTokens(): array
+    {
+        $snapshot = [];
+        foreach (['oauth2_access_token', 'oauth2_refresh_token'] as $table) {
+            $snapshot[$table] = Db::fetchAll(
+                'SELECT token_id, revoked FROM ' . \Piwik\Common::prefixTable($table) . ' ORDER BY token_id'
+            );
+        }
+
+        return $snapshot;
     }
 
     private function deleteUserRowOnly(string $login): void
