@@ -1,6 +1,6 @@
 ## Changelog
 
-6.1.4
+6.1.4 - 2026-12-21
 - Hardened refresh token validation: a refresh token is only accepted while the access token it was issued with still exists. Clients holding such a token need to be authorized again
 
 6.1.3 - 2026-11-30
