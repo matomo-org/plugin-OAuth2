@@ -9,6 +9,7 @@
 
 namespace Piwik\Plugins\OAuth2;
 
+use Piwik\Http\BadRequestException;
 use Piwik\Piwik;
 use Piwik\Settings\FieldConfig;
 use Piwik\Settings\Plugin\SystemSettings as BaseSystemSettings;
@@ -23,6 +24,10 @@ class SystemSettings extends BaseSystemSettings
     public Setting $enableClientCredentials;
     public Setting $enableRefreshTokens;
     public Setting $defaultScopes;
+    public Setting $enableClientMetadataDocuments;
+    public Setting $clientMetadataDocumentHosts;
+
+    public const MAX_CLIENT_METADATA_DOCUMENT_HOSTS = 100;
 
     protected function init()
     {
@@ -81,5 +86,61 @@ class SystemSettings extends BaseSystemSettings
             $field->uiControl = FieldConfig::UI_CONTROL_CHECKBOX;
             $field->availableValues = $scopes;
         });
+
+        $this->enableClientMetadataDocuments = $this->makeSetting('enableClientMetadataDocuments', false, FieldConfig::TYPE_BOOL, function (FieldConfig $field) {
+            $field->title = Piwik::translate('OAuth2_SystemSettingEnableClientMetadataDocumentsTitle');
+            $field->description = Piwik::translate('OAuth2_SystemSettingEnableClientMetadataDocumentsDescription');
+        });
+
+        $this->clientMetadataDocumentHosts = $this->makeSetting('clientMetadataDocumentHosts', [], FieldConfig::TYPE_ARRAY, function (FieldConfig $field) {
+            $field->title = Piwik::translate('OAuth2_SystemSettingClientMetadataDocumentHostsTitle');
+            $field->description = Piwik::translate('OAuth2_SystemSettingClientMetadataDocumentHostsDescription');
+            $field->uiControl = FieldConfig::UI_CONTROL_TEXTAREA;
+            $field->condition = 'enableClientMetadataDocuments';
+            $field->validate = function ($value) {
+                if (!is_array($value) || count(array_filter($value, 'is_scalar')) !== count($value)) {
+                    throw new BadRequestException(Piwik::translate('OAuth2_ClientMetadataDocumentHostInvalid'));
+                }
+
+                $hosts = self::normalizeHosts($value);
+
+                if (count($hosts) > self::MAX_CLIENT_METADATA_DOCUMENT_HOSTS) {
+                    throw new BadRequestException(Piwik::translate(
+                        'OAuth2_ClientMetadataDocumentHostsTooMany',
+                        [self::MAX_CLIENT_METADATA_DOCUMENT_HOSTS]
+                    ));
+                }
+
+                foreach ($hosts as $host) {
+                    if (!self::isHostName($host)) {
+                        throw new BadRequestException(Piwik::translate('OAuth2_ClientMetadataDocumentHostInvalid'));
+                    }
+                }
+            };
+            $field->transform = function ($value) {
+                return self::normalizeHosts($value);
+            };
+        });
+    }
+
+    public static function normalizeHosts($value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $hosts = array_map(static function ($host) {
+            return is_scalar($host) ? strtolower(trim((string) $host)) : '';
+        }, $value);
+
+        return array_values(array_unique(array_filter($hosts, static function (string $host): bool {
+            return $host !== '';
+        })));
+    }
+
+    public static function isHostName(string $host): bool
+    {
+        return strlen($host) <= 253
+            && preg_match('/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/', $host) === 1;
     }
 }

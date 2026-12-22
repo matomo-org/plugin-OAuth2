@@ -42,7 +42,7 @@ class AuthorizationServerMetadata
      */
     public function build(?string $issuer = null): array
     {
-        $issuer = $issuer ?? $this->getIssuerFromCurrentRequest();
+        $issuer = $issuer ?? $this->getIssuer();
         $baseUrl = $issuer . '/';
 
         $authorizationCodeEnabled = (bool) $this->settings->enableAuthorizationCode->getValue();
@@ -75,7 +75,15 @@ class AuthorizationServerMetadata
         }
 
         $metadata['grant_types_supported'] = $grantTypes;
-        $metadata['token_endpoint_auth_methods_supported'] = ['client_secret_basic', 'client_secret_post'];
+        $metadata['token_endpoint_auth_methods_supported'] = ['client_secret_basic', 'client_secret_post', 'none'];
+
+        if ($authorizationCodeEnabled) {
+            $metadata['authorization_response_iss_parameter_supported'] = true;
+
+            if ($this->settings->enableClientMetadataDocuments->getValue()) {
+                $metadata['client_id_metadata_document_supported'] = true;
+            }
+        }
 
         /**
          * Triggered after the OAuth 2.0 Authorization Server Metadata document (RFC 8414) is built.
@@ -96,7 +104,10 @@ class AuthorizationServerMetadata
         return $metadata;
     }
 
-    private function getIssuerFromCurrentRequest(): string
+    /**
+     * Returns the issuer for the current request, also sent as `iss` in authorization responses.
+     */
+    public function getIssuer(): string
     {
         $currentUrl = Url::getCurrentUrlWithoutQueryString();
 

@@ -24,6 +24,7 @@ use Piwik\Plugins\OAuth2\Repositories\ClientRepository;
 use Piwik\Plugins\OAuth2\Repositories\RefreshTokenRepository;
 use Piwik\Plugins\OAuth2\Repositories\ScopeRepository;
 use Piwik\Plugins\OAuth2\Service\ClientManager;
+use Piwik\Plugins\OAuth2\Service\AuthorizationServerMetadata;
 use Piwik\Plugins\OAuth2\Service\ServerFactory;
 use Piwik\Plugins\OAuth2\SystemSettings;
 use Piwik\Plugins\OAuth2\tests\Fixtures\OAuth2Fixture;
@@ -131,6 +132,20 @@ class AuthorizeControllerTest extends \Piwik\Tests\Framework\TestCase\Integratio
         $html = $this->requestAuthorize($this->authorizeQuery($client, 'matomo:read matomo:write matomo:admin'));
 
         $this->assertSame(3, substr_count($html, 'name="selected_scope"'));
+    }
+
+    public function test_get_offersEveryScopeTheClientAndUserCanHaveWhenNoScopeIsRequested()
+    {
+        $client = $this->createClient(['matomo:write']);
+        $query = $this->authorizeQuery($client, '');
+        unset($query['scope']);
+
+        $html = $this->requestAuthorize($query);
+
+        $this->assertSame(2, substr_count($html, 'name="selected_scope"'));
+        $this->assertStringContainsString('value="matomo:read" checked', $html);
+        $this->assertStringContainsString('value="matomo:write"', $html);
+        $this->assertStringNotContainsString('matomo:admin', $html);
     }
 
     public function test_get_hidesScopesTheUserCannotGrant()
@@ -266,6 +281,10 @@ class AuthorizeControllerTest extends \Piwik\Tests\Framework\TestCase\Integratio
         $redirectParams = $this->parseRedirectOrSkip();
         $this->assertNotEmpty($redirectParams['code']);
         $this->assertSame('test-state', $redirectParams['state']);
+        $this->assertSame(
+            StaticContainer::get(\Piwik\Plugins\OAuth2\Service\AuthorizationServerMetadata::class)->getIssuer(),
+            $redirectParams['iss']
+        );
         $this->assertResponseCodeSent(302, 'Found');
 
         // the narrowed code passes finalizeScopes at the token endpoint and yields a matomo:write token
@@ -675,7 +694,8 @@ class AuthorizeControllerTest extends \Piwik\Tests\Framework\TestCase\Integratio
             StaticContainer::get(ScopeRepository::class),
             StaticContainer::get(AuthCodeRepository::class),
             StaticContainer::get(RefreshTokenRepository::class),
-            new SystemSettings()
+            new SystemSettings(),
+            StaticContainer::get(AuthorizationServerMetadata::class)
         );
 
         $tokenResponse = $serverFactory->makeAuthorizationServer()->respondToAccessTokenRequest(

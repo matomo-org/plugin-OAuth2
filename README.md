@@ -31,6 +31,7 @@ For teams running multiple integrations, OAuth 2.0 is the practical choice for s
 - Built using **league/oauth2-server**
 - Bearer token authentication for Matomo APIs
 - Client management UI with create, edit, pause/resume, delete, and secret rotation for confidential clients
+- Optional support for [Client ID Metadata Documents](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/) (CIMD), so clients such as ChatGPT and Codex can connect without a client created by hand
 
 ## OAuth Endpoints
 
@@ -67,9 +68,12 @@ Example response:
   "response_types_supported": ["code"],
   "code_challenge_methods_supported": ["S256", "plain"],
   "grant_types_supported": ["authorization_code", "client_credentials", "refresh_token"],
-  "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"]
+  "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
+  "authorization_response_iss_parameter_supported": true
 }
 ```
+
+`none` is the method of public clients, which use PKCE instead of a secret. Every authorization response carries the `iss` parameter ([RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207)), with the same value as `issuer`. While client metadata documents are allowed (see below), the document also has `"client_id_metadata_document_supported": true`.
 
 ### Extending the metadata
 
@@ -223,6 +227,26 @@ Client ID: analytics_app
 Client Secret: 7fa9c0f81b8b4a12
 Redirect URI: https://example-app.com/oauth/callback
 ```
+
+### Connect clients that use a client metadata document (CIMD)
+
+Some clients, such as ChatGPT and Codex, identify themselves by the `https` URL of a client metadata document instead of a client ID created in Matomo. To let them connect:
+
+1. Go to **Administration → System → General settings → OAuth 2.0**.
+2. Turn on **Allow clients that identify themselves by a client metadata document (CIMD)**.
+3. Optional: in **Allowed hosts for client metadata documents**, enter the hosts you trust, one per line (for example `chatgpt.com`). If the list is empty, any `https` host is allowed.
+4. In the client, enter the Matomo URL. It finds the authorization server through the discovery document.
+
+When a user starts the connection, Matomo fetches the document from the client's URL and shows the consent screen with the client name and its host. The client is added to the client list, labelled as a metadata document client, when a user allows access for the first time.
+
+- The client is public: it uses PKCE and has no secret.
+- It can get at most the admin scope, never super user access. Each user chooses the scope on the consent screen and can only grant what they have access to.
+- Tokens act as the user who allowed access.
+- You can pause, resume or delete the client in the client list, but not edit it. A deleted client is added again the next time a user allows it. To block a client, pause it or remove its host from the allowed hosts.
+- Turning the setting off, or removing a host from the allowed hosts, also stops the tokens these clients already have.
+- At most 1000 such clients can be added. Delete the ones you no longer use to add new ones.
+
+Matomo fetches the document over a connection that only reaches public IP addresses and does not use a configured proxy. A document is kept for the time its `Cache-Control` header gives, between 5 minutes and 24 hours (1 hour without the header). The document must be at most 5 KB, list `none` as its token endpoint authentication method, allow the `authorization_code` grant and list its redirect URIs, which must use `https` (or `http` on a loopback address). The client ID URL can have at most 80 characters.
 
 ## OAuth Flow Overview
 

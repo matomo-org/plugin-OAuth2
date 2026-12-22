@@ -20,6 +20,10 @@
                 <span class="client-name">{{ clientName }}</span> {{ 'OAuth2_AuthorizeTextTitle'|translate() }}
             </div>
 
+            {% if clientHost %}
+                <div class="client-host">{{ 'OAuth2_AuthorizeClientHost'|translate(clientHost) }}</div>
+            {% endif %}
+
             <div class="user-info">
                 <div class="user-login">{{ userLogin }}</div>
                 {% if userEmail %}<div class="user-email">{{ userEmail }}</div>{% endif %}

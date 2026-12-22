@@ -15,6 +15,8 @@ use Piwik\Date;
 
 class ClientModel
 {
+    public const TYPE_METADATA_DOCUMENT = 'cimd';
+
     private string $table;
 
     public function __construct()
@@ -116,6 +118,82 @@ class ClientModel
         Db::query(
             'UPDATE ' . $this->table . ' SET active = 0, owner_login = ?, updated_at = ? WHERE client_id = ?',
             ['', Date::now()->getDatetime(), $clientId]
+        );
+    }
+
+    /**
+     * Adds a client that identifies itself by the URL of its metadata document. Returns false, and
+     * changes nothing, when the client ID is already taken.
+     */
+    public function addMetadataDocumentClient(
+        string $clientId,
+        string $name,
+        array $redirectUris,
+        array $grantTypes,
+        array $scopes,
+        string $fetchedAt,
+        string $expiresAt
+    ): bool {
+        $now = Date::now()->getDatetime();
+
+        $statement = Db::query(
+            'INSERT INTO ' . $this->table . ' (client_id, name, description, secret_hash, redirect_uris, grant_types, scopes, type, active, owner_login, created_at, updated_at, last_used_at, metadata_fetched_at, metadata_expires_at)
+             VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 1, ?, ?, ?, NULL, ?, ?)
+             ON DUPLICATE KEY UPDATE client_id = client_id',
+            [
+                $clientId,
+                $name,
+                '',
+                $this->encodeList($redirectUris),
+                $this->encodeList($grantTypes),
+                $this->encodeList($scopes),
+                self::TYPE_METADATA_DOCUMENT,
+                '',
+                $now,
+                $now,
+                $fetchedAt,
+                $expiresAt,
+            ]
+        );
+
+        // MySQL reports one affected row for an insert and none when the key already exists
+        return $statement->rowCount() === 1;
+    }
+
+    public function updateMetadataDocumentClient(
+        string $clientId,
+        string $name,
+        array $redirectUris,
+        array $grantTypes,
+        string $fetchedAt,
+        string $expiresAt
+    ): void {
+        Db::query(
+            'UPDATE ' . $this->table . ' SET name = ?, redirect_uris = ?, grant_types = ?, updated_at = ?, metadata_fetched_at = ?, metadata_expires_at = ?
+             WHERE client_id = ? AND type = ?',
+            [
+                $name,
+                $this->encodeList($redirectUris),
+                $this->encodeList($grantTypes),
+                Date::now()->getDatetime(),
+                $fetchedAt,
+                $expiresAt,
+                $clientId,
+                self::TYPE_METADATA_DOCUMENT,
+            ]
+        );
+    }
+
+    public function countByType(string $type): int
+    {
+        return (int) Db::fetchOne('SELECT COUNT(*) FROM ' . $this->table . ' WHERE type = ?', [$type]);
+    }
+
+    public function setMetadataFetchedAt(string $clientId, string $fetchedAt): void
+    {
+        Db::query(
+            'UPDATE ' . $this->table . ' SET metadata_fetched_at = ? WHERE client_id = ?',
+            [$fetchedAt, $clientId]
         );
     }
 

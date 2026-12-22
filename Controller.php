@@ -23,6 +23,8 @@ use Piwik\Plugins\OAuth2\Entities\UserEntity;
 use Piwik\Plugins\OAuth2\Model\ClientModel;
 use Piwik\Plugins\OAuth2\Repositories\ScopeRepository;
 use Piwik\Plugins\OAuth2\Service\AuthorizationServerMetadata;
+use Piwik\Plugins\OAuth2\Service\CimdClientException;
+use Piwik\Plugins\OAuth2\Service\CimdClientResolver;
 use Piwik\Plugins\OAuth2\Service\ServerFactory;
 use Piwik\Plugins\UsersManager\Model as UserModel;
 use Piwik\Request;
@@ -44,7 +46,8 @@ class Controller extends ControllerAdmin
         private ServerFactory $serverFactory,
         private SystemSettings $settings,
         private UserModel $userModel,
-        private AuthorizationServerMetadata $authorizationServerMetadata
+        private AuthorizationServerMetadata $authorizationServerMetadata,
+        private CimdClientResolver $cimdClientResolver
     ) {
         parent::__construct();
     }
@@ -86,6 +89,25 @@ class Controller extends ControllerAdmin
         if (!$this->isSignedInThroughSession($login)) {
             $this->sendResponseCode(403);
             return Piwik::translate('OAuth2_AuthorizeRequiresSignIn');
+        }
+
+        // A client that identifies itself by a URL is fetched here, so that its errors are shown to
+        // the user instead of being sent to a redirect URI that comes from the same document.
+        $clientId = Request::fromGet()->getParameter('client_id', '');
+        if (is_string($clientId) && CimdClientResolver::isUrlClientId($clientId)) {
+            if ($this->hasCimdFetchFailedRecently($clientId)) {
+                return $this->renderCimdClientError(new CimdClientException(CimdClientException::UNAVAILABLE));
+            }
+
+            try {
+                $this->cimdClientResolver->resolve($clientId, true);
+            } catch (CimdClientException $e) {
+                if ($e->isTransient()) {
+                    $this->rememberCimdFetchFailure($clientId);
+                }
+
+                return $this->renderCimdClientError($e);
+            }
         }
 
         $psrRequest = $this->createServerRequest();
@@ -152,6 +174,10 @@ class Controller extends ControllerAdmin
             $isApproved = $decision === 'allow';
             $authRequest->setAuthorizationApproved($isApproved);
 
+            if ($isApproved && $this->isCimdClient($authRequest->getClient())) {
+                $this->cimdClientResolver->register($authRequest->getClient()->getIdentifier());
+            }
+
             /**
              * Triggered after a user allowed or denied an OAuth 2.0 authorization request on the
              * consent screen, before the authorization code is issued.
@@ -163,7 +189,8 @@ class Controller extends ControllerAdmin
              *
              *                            - `version`: the payload version, currently `v1`.
              *                            - `client`: the OAuth client, with `id` and `name`, plus
-             *                              `type` and `active` for clients of this plugin.
+             *                              `type` (`confidential`, `public` or `cimd`) and `active` for
+             *                              clients of this plugin.
              *                            - `userLogin`: the login of the user who decided.
              *                            - `scopes`: the scopes that were granted. The user grants
              *                              exactly one, so this holds a single scope, and it is
@@ -210,6 +237,7 @@ class Controller extends ControllerAdmin
         return $this->renderTemplate('authorize', [
             'clientName' => $client->getName(),
             'clientId' => $client->getIdentifier(),
+            'clientHost' => $this->isCimdClient($client) ? (string) parse_url($client->getIdentifier(), PHP_URL_HOST) : '',
             'userLogin' => $login,
             'userEmail' => $user['email'] ?? '',
             'scopes' => $selectableScopes,
@@ -364,6 +392,33 @@ class Controller extends ControllerAdmin
         return new SessionNamespace('OAuth2');
     }
 
+    private function hasCimdFetchFailedRecently(string $clientId): bool
+    {
+        return ($this->getConsentSession()->getIterator()['cimdFetchFailedClientId'] ?? null) === $clientId;
+    }
+
+    private function rememberCimdFetchFailure(string $clientId): void
+    {
+        $session = $this->getConsentSession();
+        $session->__set('cimdFetchFailedClientId', $clientId);
+        $session->setExpirationSeconds(CimdClientResolver::RETRY_AFTER_FAILURE_SECONDS, 'cimdFetchFailedClientId');
+    }
+
+    private function isCimdClient(ClientEntityInterface $client): bool
+    {
+        return $client instanceof ClientEntity && $client->type === ClientModel::TYPE_METADATA_DOCUMENT;
+    }
+
+    private function renderCimdClientError(CimdClientException $exception)
+    {
+        if ($exception->isTransient()) {
+            $this->sendResponseCode(503);
+            return Piwik::translate('OAuth2_ClientMetadataDocumentUnavailable');
+        }
+
+        return $this->renderUnauthorized(Piwik::translate('OAuth2_ClientMetadataDocumentRejected'));
+    }
+
     private function renderUnauthorized(string $message)
     {
         $this->sendResponseCode(400);
@@ -463,8 +518,8 @@ class Controller extends ControllerAdmin
     }
 
     /**
-     * Returns the requested scopes the client is allowed to use, in ascending privilege order
-     * (read < write < admin < superuser).
+     * Returns the requested scopes the client is allowed to use, or all of them when the request
+     * names none, in ascending privilege order (read < write < admin < superuser).
      */
     private function getScopesAllowedForClient(array $requestedScopes, ClientEntityInterface $client): array
     {
@@ -476,6 +531,11 @@ class Controller extends ControllerAdmin
                 $allowed,
                 ScopeRepository::expandScopes($client->getAllowedScopes())
             ));
+        }
+
+        // a request without a scope leaves the choice to the user, among everything the client may get
+        if (empty($requestedScopes)) {
+            return $allowed;
         }
 
         return array_values(array_intersect($allowed, $requestedScopes));

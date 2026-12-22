@@ -10,24 +10,33 @@
 namespace Piwik\Plugins\OAuth2\Repositories;
 
 use Matomo\Dependencies\OAuth2\League\OAuth2\Server\Entities\ClientEntityInterface;
+use Matomo\Dependencies\OAuth2\League\OAuth2\Server\Exception\OAuthServerException;
 use Matomo\Dependencies\OAuth2\League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use Piwik\Plugins\OAuth2\Entities\ClientEntity;
 use Piwik\Plugins\OAuth2\Model\ClientModel;
+use Piwik\Plugins\OAuth2\Service\CimdClientException;
+use Piwik\Plugins\OAuth2\Service\CimdClientResolver;
 use Piwik\Plugins\UsersManager\Model as UserModel;
 
 class ClientRepository implements ClientRepositoryInterface
 {
     private ClientModel $model;
     private UserModel $userModel;
+    private CimdClientResolver $cimdClientResolver;
 
-    public function __construct(ClientModel $model, UserModel $userModel)
+    public function __construct(ClientModel $model, UserModel $userModel, CimdClientResolver $cimdClientResolver)
     {
         $this->model = $model;
         $this->userModel = $userModel;
+        $this->cimdClientResolver = $cimdClientResolver;
     }
 
     public function getClientEntity(string $clientIdentifier): ?ClientEntityInterface
     {
+        if (CimdClientResolver::isUrlClientId($clientIdentifier)) {
+            return $this->resolveCimdClient($clientIdentifier);
+        }
+
         $row = $this->model->find($clientIdentifier);
         if (empty($row) || !$row['active'] || !$this->hasExistingOwner($row)) {
             return null;
@@ -38,6 +47,12 @@ class ClientRepository implements ClientRepositoryInterface
 
     public function validateClient(string $clientIdentifier, ?string $clientSecret, ?string $grantType): bool
     {
+        if (CimdClientResolver::isUrlClientId($clientIdentifier)) {
+            $client = $this->resolveCimdClient($clientIdentifier);
+
+            return $client !== null && (empty($grantType) || $client->supportsGrantType($grantType));
+        }
+
         $row = $this->model->find($clientIdentifier);
         if (empty($row) || !$row['active'] || !$this->hasExistingOwner($row)) {
             return false;
@@ -68,6 +83,19 @@ class ClientRepository implements ClientRepositoryInterface
      * their owner when the owner is deleted, so this only ever holds for the ones a failed cleanup
      * left behind.
      */
+    private function resolveCimdClient(string $clientIdentifier): ?ClientEntity
+    {
+        try {
+            return $this->cimdClientResolver->resolve($clientIdentifier, false);
+        } catch (CimdClientException $e) {
+            if ($e->isTransient()) {
+                throw new OAuthServerException('The client metadata document is temporarily unavailable.', 0, 'temporarily_unavailable', 503);
+            }
+
+            return null;
+        }
+    }
+
     private function hasExistingOwner(array $row): bool
     {
         if (empty($row['owner_login'])) {

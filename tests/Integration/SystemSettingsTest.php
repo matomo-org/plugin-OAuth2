@@ -43,6 +43,48 @@ class SystemSettingsTest extends \Piwik\Tests\Framework\TestCase\IntegrationTest
             ['matomo:read', 'matomo:write', 'matomo:admin'],
             $this->settings->defaultScopes->getValue()
         );
+        $this->assertFalse($this->settings->enableClientMetadataDocuments->getValue());
+        $this->assertSame([], $this->settings->clientMetadataDocumentHosts->getValue());
+    }
+
+    public function test_clientMetadataDocumentHosts_areNormalized()
+    {
+        $this->settings->clientMetadataDocumentHosts->setValue([' ChatGPT.com ', '', 'chatgpt.com', 'sub.example-host.org']);
+
+        $this->assertSame(['chatgpt.com', 'sub.example-host.org'], $this->settings->clientMetadataDocumentHosts->getValue());
+    }
+
+    /**
+     * @dataProvider getInvalidHostLists
+     */
+    public function test_clientMetadataDocumentHosts_rejectInvalidValues(array $hosts)
+    {
+        $this->expectException(\Piwik\Http\BadRequestException::class);
+
+        $this->settings->clientMetadataDocumentHosts->setValue($hosts);
+    }
+
+    public function test_clientMetadataDocumentHosts_rejectAValueThatIsNotAList()
+    {
+        $this->expectException(\Piwik\Http\BadRequestException::class);
+
+        $this->settings->clientMetadataDocumentHosts->setValue('chatgpt.com');
+    }
+
+    public function getInvalidHostLists(): array
+    {
+        return [
+            'scheme' => [['https://chatgpt.com']],
+            'path' => [['chatgpt.com/oauth']],
+            'port' => [['chatgpt.com:443']],
+            'wildcard' => [['*.chatgpt.com']],
+            'markup' => [['<b>chatgpt.com</b>']],
+            'nested list' => [[['chatgpt.com']]],
+            'label too long' => [[str_repeat('a', 64) . '.com']],
+            'too many' => [array_map(static function (int $i) {
+                return 'host' . $i . '.example';
+            }, range(1, 101))],
+        ];
     }
 
     public function test_customValues_canBeSaved()

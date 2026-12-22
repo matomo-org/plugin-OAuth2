@@ -122,7 +122,7 @@ class ClientManager
             throw new ThingNotFoundException(Piwik::translate('OAuth2_ClientNotFound'));
         }
 
-        if ($active) {
+        if ($active && ($existingClient['type'] ?? '') !== ClientModel::TYPE_METADATA_DOCUMENT) {
             $this->assertOwnerExists($existingClient);
         }
 

@@ -99,6 +99,53 @@ class APITest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         $this->api->rotateSecret($client['client']['client_id'], Fixture::ADMIN_USER_PASSWORD);
     }
 
+    public function test_metadataDocumentClient_canBeReadPausedResumedAndDeletedByItsUrl()
+    {
+        $clientId = $this->storeMetadataDocumentClient();
+
+        $this->assertSame('cimd', $this->api->getClient($clientId)['type']);
+
+        $this->assertFalse($this->api->setClientActive($clientId, '0')['client']['active']);
+        $this->assertTrue($this->api->setClientActive($clientId, '1')['client']['active']);
+
+        $this->assertSame(['deleted' => true], $this->api->deleteClient($clientId, Fixture::ADMIN_USER_PASSWORD));
+        $this->assertNull($this->clientModel->find($clientId));
+    }
+
+    public function test_metadataDocumentClient_cannotBeEditedOrGivenASecret()
+    {
+        $clientId = $this->storeMetadataDocumentClient();
+
+        try {
+            $this->api->updateClient($clientId, 'Renamed', ['authorization_code'], 'matomo:read', ['https://connector.example/callback'], '', 'public', '1', Fixture::ADMIN_USER_PASSWORD);
+            $this->fail('expected updateClient to be rejected');
+        } catch (\Piwik\Http\BadRequestException $e) {
+            $this->assertSame(Piwik::translate('OAuth2_ClientIdException'), $e->getMessage());
+        }
+
+        try {
+            $this->api->rotateSecret($clientId, Fixture::ADMIN_USER_PASSWORD);
+            $this->fail('expected rotateSecret to be rejected');
+        } catch (\Piwik\Http\BadRequestException $e) {
+            $this->assertSame(Piwik::translate('OAuth2_ClientIdException'), $e->getMessage());
+        }
+
+        $this->assertSame('Test Connector', $this->clientModel->find($clientId)['name']);
+    }
+
+    public function test_getClient_rejectsAClientUrlThatIsTooLongAndReportsAnUnknownOneAsNotFound()
+    {
+        try {
+            $this->api->getClient('https://connector.example/' . str_repeat('a', 60) . '.json');
+            $this->fail('expected a too long client ID to be rejected');
+        } catch (\Piwik\Http\BadRequestException $e) {
+            $this->assertSame(Piwik::translate('OAuth2_ClientIdException'), $e->getMessage());
+        }
+
+        $this->expectException(\Piwik\Exception\ThingNotFoundException::class);
+        $this->api->getClient('https://connector.example/unknown.json');
+    }
+
     public function test_deleteClient_failsForNonSuperUsers()
     {
         $client = $this->createConfidentialClient();
@@ -685,6 +732,22 @@ class APITest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         }
 
         $userModel->setSuperUserAccess($login, true);
+    }
+
+    private function storeMetadataDocumentClient(): string
+    {
+        $clientId = 'https://connector.example/oauth/client.json';
+        $this->clientModel->addMetadataDocumentClient(
+            $clientId,
+            'Test Connector',
+            ['https://connector.example/callback'],
+            ['authorization_code', 'refresh_token'],
+            ['matomo:admin'],
+            Date::now()->getDatetime(),
+            Date::now()->addHour(1)->getDatetime()
+        );
+
+        return $clientId;
     }
 }
 

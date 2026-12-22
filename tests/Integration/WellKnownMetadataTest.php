@@ -55,7 +55,20 @@ class WellKnownMetadataTest extends \Piwik\Tests\Framework\TestCase\IntegrationT
         $this->assertSame(['code'], $metadata['response_types_supported']);
         $this->assertSame(['S256', 'plain'], $metadata['code_challenge_methods_supported']);
         $this->assertSame(['authorization_code', 'client_credentials', 'refresh_token'], $metadata['grant_types_supported']);
-        $this->assertSame(['client_secret_basic', 'client_secret_post'], $metadata['token_endpoint_auth_methods_supported']);
+        $this->assertSame(['client_secret_basic', 'client_secret_post', 'none'], $metadata['token_endpoint_auth_methods_supported']);
+        $this->assertTrue($metadata['authorization_response_iss_parameter_supported']);
+        $this->assertArrayNotHasKey('client_id_metadata_document_supported', $metadata);
+    }
+
+    public function test_build_announcesClientMetadataDocumentsOnlyWhenEnabled()
+    {
+        $this->settings->enableClientMetadataDocuments->setValue(true);
+
+        $this->assertTrue($this->makeMetadata()->build()['client_id_metadata_document_supported']);
+
+        $this->settings->enableAuthorizationCode->setValue(false);
+
+        $this->assertArrayNotHasKey('client_id_metadata_document_supported', $this->makeMetadata()->build());
     }
 
     public function test_build_resolvesIssuerForSubdirectoryInstall_rfc8414Form()
@@ -105,6 +118,7 @@ class WellKnownMetadataTest extends \Piwik\Tests\Framework\TestCase\IntegrationT
         $this->assertArrayNotHasKey('authorization_endpoint', $metadata);
         $this->assertArrayNotHasKey('response_types_supported', $metadata);
         $this->assertArrayNotHasKey('code_challenge_methods_supported', $metadata);
+        $this->assertArrayNotHasKey('authorization_response_iss_parameter_supported', $metadata);
         $this->assertSame(['client_credentials', 'refresh_token'], $metadata['grant_types_supported']);
     }
 

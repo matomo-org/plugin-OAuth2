@@ -17,6 +17,8 @@ use Piwik\Plugins\OAuth2\Repositories\AuthCodeRepository;
 use Piwik\Plugins\OAuth2\Repositories\ClientRepository;
 use Piwik\Plugins\OAuth2\Repositories\RefreshTokenRepository;
 use Piwik\Plugins\OAuth2\Repositories\ScopeRepository;
+use Piwik\Plugins\OAuth2\Service\CimdClientResolver;
+use Piwik\Plugins\OAuth2\Service\CimdDocumentFetcher;
 use Piwik\Plugins\OAuth2\Service\ClientManager;
 use Piwik\Plugins\OAuth2\Service\DiscoveryFile;
 use Piwik\Plugins\OAuth2\Service\ServerFactory;
@@ -40,6 +42,8 @@ return [
     ScopeRepository::class => Piwik\DI::autowire(),
     ClientManager::class => Piwik\DI::autowire(),
     DiscoveryFile::class => Piwik\DI::autowire(),
+    CimdClientResolver::class => Piwik\DI::autowire(),
+    CimdDocumentFetcher::class => Piwik\DI::autowire(),
     'diagnostics.required' => Piwik\DI::add([
         Piwik\DI::get(\Piwik\Plugins\OAuth2\Diagnostic\OpenSslRsaCheck::class),
     ]),

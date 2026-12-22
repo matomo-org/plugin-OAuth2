@@ -22,9 +22,18 @@ class MatomoAuthCodeGrant extends AuthCodeGrant
         AuthCodeRepositoryInterface $authCodeRepository,
         RefreshTokenRepositoryInterface $refreshTokenRepository,
         DateInterval $authCodeTTL,
-        private bool $refreshTokensEnabled
+        private bool $refreshTokensEnabled,
+        private string $issuer
     ) {
         parent::__construct($authCodeRepository, $refreshTokenRepository, $authCodeTTL);
+    }
+
+    /**
+     * Adds the issuer to every authorization response, successful or not (RFC 9207).
+     */
+    public function makeRedirectUri(string $uri, array $params = [], string $queryDelimiter = '?'): string
+    {
+        return parent::makeRedirectUri($uri, $params + ['iss' => $this->issuer], $queryDelimiter);
     }
 
     protected function issueRefreshToken(AccessTokenEntityInterface $accessToken): ?RefreshTokenEntityInterface
