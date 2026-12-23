@@ -11,6 +11,8 @@ export type Client = {
   created_at?: string;
   updated_at?: string;
   last_used_at?: string|null;
+  metadata_fetched_at?: string|null;
+  metadata_expires_at?: string|null;
   secret?: string|null;
   isLoading?: boolean|false;
 };

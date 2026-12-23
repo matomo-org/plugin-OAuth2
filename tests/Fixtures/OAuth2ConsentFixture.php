@@ -10,9 +10,12 @@
 namespace Piwik\Plugins\OAuth2\tests\Fixtures;
 
 use Piwik\Container\StaticContainer;
+use Piwik\Date;
 use Piwik\Plugins\OAuth2\Model\ClientModel;
 use Piwik\Plugins\OAuth2\Service\ClientManager;
+use Piwik\Plugins\OAuth2\SystemSettings;
 use Piwik\Plugins\OAuth2\tests\Framework\OAuth2TestKeys;
+use Piwik\Plugins\OAuth2\tests\Framework\UiTestCimdDocumentFetcher;
 use Piwik\Tests\Framework\Fixture;
 
 class OAuth2ConsentFixture extends OAuth2Fixture
@@ -31,6 +34,31 @@ class OAuth2ConsentFixture extends OAuth2Fixture
         // consent screen then offers every scope up to that maximum
         $this->createClient(self::ADMIN_SCOPE_CLIENT_ID, 'Admin scope UI client', ['matomo:admin']);
         $this->createClient(self::READ_SCOPE_CLIENT_ID, 'Read scope UI client', ['matomo:read']);
+
+        $settings = StaticContainer::get(SystemSettings::class);
+        $settings->enableClientMetadataDocuments->setValue(true);
+        $settings->save();
+
+        StaticContainer::get(ClientModel::class)->addMetadataDocumentClient(
+            UiTestCimdDocumentFetcher::STORED_CLIENT_ID,
+            UiTestCimdDocumentFetcher::CLIENT_NAME,
+            ['https://stored-connector.example/callback'],
+            ['authorization_code', 'refresh_token'],
+            ['matomo:admin'],
+            Date::factory('2024-01-01 10:00:00')->getDatetime(),
+            Date::factory('2024-01-01 11:00:00')->getDatetime()
+        );
+
+        StaticContainer::get(ClientModel::class)->addMetadataDocumentClient(
+            UiTestCimdDocumentFetcher::PAUSED_CLIENT_ID,
+            'Paused connector',
+            ['https://paused-connector.example/callback'],
+            ['authorization_code'],
+            ['matomo:admin'],
+            Date::factory('2024-01-01 10:00:00')->getDatetime(),
+            Date::factory('2024-01-01 11:00:00')->getDatetime()
+        );
+        StaticContainer::get(ClientModel::class)->setActive(UiTestCimdDocumentFetcher::PAUSED_CLIENT_ID, false);
     }
 
     private function createClient(string $clientId, string $name, array $scopes): void

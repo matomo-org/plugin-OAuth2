@@ -4,6 +4,7 @@
       v-model="showDeleteConfirmModal"
       @confirmed="onDeleteConfirmed"
     >
+      <p v-if="clientToDelete?.type === 'cimd'">{{ translate('OAuth2_AdminDeleteCimdHelp') }}</p>
     </PasswordConfirmation>
     <div
       class="ui-confirm"
@@ -86,7 +87,15 @@
                 <code class="redirect-uri">{{ uri }}</code>
               </div>
             </td>
-            <td class="created-at">{{ client.created_at }}</td>
+            <td class="created-at">
+              {{ client.created_at }}
+              <div
+                v-if="client.type === 'cimd' && client.metadata_fetched_at"
+                class="metadata-fetched-at"
+              >
+                {{ translate('OAuth2_AdminMetadataFetchedAt', client.metadata_fetched_at) }}
+              </div>
+            </td>
             <td>
               <button
                 v-if="!isOwnerDeleted(client)"
@@ -99,6 +108,7 @@
                 "
               />
               <button
+                v-if="client.type !== 'cimd'"
                 class="table-action icon-edit"
                 @click.prevent="$emit('edit', client.client_id)"
                 :title="translate('OAuth2_AdminEdit')"
@@ -193,6 +203,7 @@ export default defineComponent({
       typeOptions: {
         confidential: this.translate('OAuth2_AdminConfidential'),
         public: this.translate('OAuth2_AdminPublic'),
+        cimd: this.translate('OAuth2_AdminCimd'),
       } as Record<string, string>,
       grantTypeOptions: {
         authorization_code: this.translate('OAuth2_AdminGrantAuthorizationCode'),
@@ -211,7 +222,7 @@ export default defineComponent({
   },
   methods: {
     isOwnerDeleted(client: Client) {
-      return !client.active && !client.owner_login;
+      return !client.active && !client.owner_login && client.type !== 'cimd';
     },
     getShortScopeLabel(scope: string) {
       const shortScopeLabels = {

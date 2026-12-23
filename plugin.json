@@ -1,11 +1,11 @@
 {
   "name": "OAuth2",
   "description": "Provide secure access to the Matomo API using scoped permissions. No static credentials.",
-  "version": "6.1.4",
+  "version": "6.2.0",
   "theme": false,
   "require": {
     "php": ">=8.1.0",
-    "matomo": ">=6.0.0-b1,<7.0.0-b1"
+    "matomo": ">=6.0.0-b4,<7.0.0-b1"
   },
   "authors": [
     {

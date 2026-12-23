@@ -152,6 +152,19 @@
     "DiscoveryCheckUrlNotHttps": "The Matomo URL is stored as %1$s, but OAuth 2.0 discovery requires https, so the discovery endpoint was not checked and the discovery file is not updated. Matomo stores the URL it was last opened with, so open Matomo over https, and set %2$s in the %3$s section of %4$s so it is only used over https.",
     "DiscoveryCheckUrlUnknown": "The Matomo URL is not known yet, or was stored from a discovery request a web server rule forwarded to Matomo, so the discovery endpoint could not be checked. Open Matomo in a browser, then check again.",
     "DiscoveryCheckWriteFileOrForward": "Make sure the Matomo directory is writable and run %1$s (with %2$s if a file there was not written by Matomo), or forward the discovery URL to Matomo in your web server configuration:",
-    "DiscoveryEndpointCheck": "OAuth 2.0 discovery endpoint"
+    "DiscoveryEndpointCheck": "OAuth 2.0 discovery endpoint",
+    "AddCimdClientActivity": "added OAuth 2.0 client \"%1$s\" from its client metadata document",
+    "AdminCimd": "Metadata document (CIMD)",
+    "AdminDeleteCimdHelp": "This client was added from its client metadata document and is added again the next time a user authorizes it. To block this client, pause it or remove its host from the allowed hosts in the system settings.",
+    "AdminMetadataFetchedAt": "Metadata fetched: %1$s",
+    "AuthorizeClientHost": "This application is identified by %1$s. Allow access only if you trust this domain.",
+    "ClientMetadataDocumentHostInvalid": "Enter one host name per line, without scheme, path or port, for example chatgpt.com.",
+    "ClientMetadataDocumentHostsTooMany": "Enter at most %1$s hosts.",
+    "ClientMetadataDocumentRejected": "This application is not allowed to connect to Matomo, or its client metadata document is not valid.",
+    "ClientMetadataDocumentUnavailable": "The client metadata document of this application could not be loaded. Please try again later.",
+    "SystemSettingClientMetadataDocumentHostsDescription": "Only clients whose client metadata document is on one of these hosts can connect, one host name per line (for example chatgpt.com). Leave empty to allow any https host.",
+    "SystemSettingClientMetadataDocumentHostsTitle": "Allowed hosts for client metadata documents",
+    "SystemSettingEnableClientMetadataDocumentsDescription": "Lets applications such as ChatGPT and Codex connect without a client created here: the application identifies itself by the https URL of its client metadata document, which Matomo fetches. Each user still has to authorize the application, and it never gets super user access.",
+    "SystemSettingEnableClientMetadataDocumentsTitle": "Allow clients that identify themselves by a client metadata document (CIMD)"
   }
 }

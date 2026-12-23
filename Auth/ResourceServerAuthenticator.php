@@ -15,6 +15,7 @@ use Piwik\Access;
 use Piwik\Container\StaticContainer;
 use Piwik\Plugins\OAuth2\Model\ClientModel;
 use Piwik\Plugins\OAuth2\OAuth2;
+use Piwik\Plugins\OAuth2\Service\CimdClientResolver;
 use Piwik\Plugins\OAuth2\Service\ServerFactory;
 use Piwik\Plugins\UsersManager\Model as UserModel;
 use Matomo\Dependencies\OAuth2\Psr\Http\Message\ServerRequestInterface;
@@ -25,7 +26,8 @@ class ResourceServerAuthenticator
     public function __construct(
         private ServerFactory $serverFactory,
         private ClientModel $clientModel,
-        private UserModel $userModel
+        private UserModel $userModel,
+        private CimdClientResolver $cimdClientResolver
     ) {
     }
 
@@ -60,7 +62,26 @@ class ResourceServerAuthenticator
         }
 
         $client = $this->clientModel->find($clientId);
-        if (empty($client) || empty($client['active']) || empty($client['owner_login'])) {
+        if (empty($client) || empty($client['active'])) {
+            return;
+        }
+
+        if (($client['type'] ?? '') === ClientModel::TYPE_METADATA_DOCUMENT) {
+            // such a client has no owner, so it only acts as the user who authorized it
+            if (empty($login) || !$this->cimdClientResolver->isAllowed($clientId)) {
+                return;
+            }
+
+            $user = $this->userModel->getUser($login);
+            if (empty($user['login'])) {
+                return;
+            }
+
+            $this->authenticate($login, $user, $tokenId, $clientId, $scopes);
+            return;
+        }
+
+        if (empty($client['owner_login'])) {
             return;
         }
 
@@ -81,6 +102,11 @@ class ResourceServerAuthenticator
             return;
         }
 
+        $this->authenticate($login, $user, $tokenId, $clientId, $scopes);
+    }
+
+    private function authenticate(string $login, array $user, string $tokenId, string $clientId, array $scopes): void
+    {
         $isSuperUser = !empty($user['superuser_access']);
 
         $auth = new Oauth2Auth($login, $isSuperUser, $tokenId, $clientId, (array) $scopes);

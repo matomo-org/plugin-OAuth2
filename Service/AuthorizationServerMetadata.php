@@ -42,7 +42,7 @@ class AuthorizationServerMetadata
      */
     public function build(?string $issuer = null): array
     {
-        $issuer = $issuer ?? $this->getIssuerFromCurrentRequest();
+        $issuer = $issuer ?? $this->getIssuer();
         $baseUrl = $issuer . '/';
 
         $authorizationCodeEnabled = (bool) $this->settings->enableAuthorizationCode->getValue();
@@ -75,7 +75,15 @@ class AuthorizationServerMetadata
         }
 
         $metadata['grant_types_supported'] = $grantTypes;
-        $metadata['token_endpoint_auth_methods_supported'] = ['client_secret_basic', 'client_secret_post'];
+        $metadata['token_endpoint_auth_methods_supported'] = ['client_secret_basic', 'client_secret_post', 'none'];
+
+        if ($authorizationCodeEnabled) {
+            $metadata['authorization_response_iss_parameter_supported'] = true;
+
+            if ($this->settings->enableClientMetadataDocuments->getValue()) {
+                $metadata['client_id_metadata_document_supported'] = true;
+            }
+        }
 
         /**
          * Triggered after the OAuth 2.0 Authorization Server Metadata document (RFC 8414) is built.
@@ -87,7 +95,8 @@ class AuthorizationServerMetadata
          *
          * Other plugins (e.g. an MCP or AI integration) can use this to add or override fields,
          * such as `registration_endpoint`, `introspection_endpoint`, `revocation_endpoint`,
-         * `jwks_uri`, or any custom discovery metadata.
+         * `jwks_uri`, or any custom discovery metadata. Listeners must not change `issuer`: the
+         * `iss` parameter of authorization responses always uses the issuer of the Matomo URL.
          *
          * @param array &$metadata The JSON-serializable metadata document.
          */
@@ -96,7 +105,10 @@ class AuthorizationServerMetadata
         return $metadata;
     }
 
-    private function getIssuerFromCurrentRequest(): string
+    /**
+     * Returns the issuer for the current request, also sent as `iss` in authorization responses.
+     */
+    public function getIssuer(): string
     {
         $currentUrl = Url::getCurrentUrlWithoutQueryString();
 

@@ -14,6 +14,7 @@ use Piwik\Exception\ThingNotFoundException;
 use Piwik\Http\BadRequestException;
 use Piwik\Piwik;
 use Piwik\Plugins\OAuth2\Repositories\ScopeRepository;
+use Piwik\Plugins\OAuth2\Service\CimdClientResolver;
 use Piwik\Plugins\OAuth2\Service\ClientManager;
 use Piwik\Plugins\OAuth2\Model\ClientModel;
 use Piwik\UrlHelper;
@@ -36,8 +37,10 @@ class API extends \Piwik\Plugin\API
      * Lists all OAuth2 clients configured in Matomo (super users only).
      *
      * Entries include `client_id`, `name`, `description`, `redirect_uris` (array),
-     * `grant_types` (array), `scopes` (array), `type` (`confidential` or `public`),
-     * `active` (bool), `owner_login`, `created_at`, `updated_at`, and `last_used_at`.
+     * `grant_types` (array), `scopes` (array), `type` (`confidential`, `public`, or `cimd` for a
+     * client that identifies itself by the URL of its metadata document), `active` (bool),
+     * `owner_login`, `created_at`, `updated_at`, `last_used_at`, `metadata_fetched_at` and
+     * `metadata_expires_at`.
      *
      * @return array<int, array<string, mixed>> OAuth2 clients ordered by most recently updated first.
      */
@@ -50,14 +53,15 @@ class API extends \Piwik\Plugin\API
     /**
      * Returns one OAuth2 client configured in Matomo (super users only).
      *
-     * @param string $clientId 32-character hexadecimal client identifier.
+     * @param string $clientId 32-character hexadecimal client identifier, or the metadata document
+     *                         URL of a `cimd` client.
      * @return array<string, mixed> Sanitized OAuth2 client details for the requested client.
      */
     public function getClient(string $clientId): array
     {
         Piwik::checkUserHasSuperUserAccess();
 
-        $clientId = $this->assertValidClientId($clientId);
+        $clientId = $this->assertValidClientId($clientId, true);
         $client = $this->clientModel->find($clientId);
 
         if (empty($client)) {
@@ -235,7 +239,8 @@ class API extends \Piwik\Plugin\API
     /**
      * Updates whether an OAuth2 client is active (super users only).
      *
-     * @param string $clientId 32-character hexadecimal client identifier.
+     * @param string $clientId 32-character hexadecimal client identifier, or the metadata document
+     *                         URL of a `cimd` client.
      * @param string $active `'1'` to enable the client or `'0'` to disable it.
      * @return array{client: array<string, mixed>} The sanitized client record after the active flag is updated.
      */
@@ -243,7 +248,7 @@ class API extends \Piwik\Plugin\API
     {
         Piwik::checkUserHasSuperUserAccess();
 
-        $clientId = $this->assertValidClientId($clientId);
+        $clientId = $this->assertValidClientId($clientId, true);
         $client = $this->clientManager->setActive($clientId, $active === '1');
 
         return [
@@ -253,8 +258,10 @@ class API extends \Piwik\Plugin\API
 
     /**
      * Deletes an OAuth2 client and its related access tokens, refresh tokens, and auth codes (super users only).
+     * A `cimd` client is added again when a user authorizes it again.
      *
-     * @param string $clientId 32-character hexadecimal client identifier.
+     * @param string $clientId 32-character hexadecimal client identifier, or the metadata document
+     *                         URL of a `cimd` client.
      * @param string $passwordConfirmation Current user's password confirmation.
      * @return array{deleted: true} Confirmation that the client and its related OAuth2 records were deleted.
      */
@@ -266,7 +273,7 @@ class API extends \Piwik\Plugin\API
         Piwik::checkUserHasSuperUserAccess();
         $this->confirmCurrentUserPassword($passwordConfirmation);
 
-        $clientId = $this->assertValidClientId($clientId);
+        $clientId = $this->assertValidClientId($clientId, true);
 
         if (empty($this->clientModel->find($clientId))) {
             throw new ThingNotFoundException(Piwik::translate('OAuth2_ClientNotFound'));
@@ -277,9 +284,17 @@ class API extends \Piwik\Plugin\API
         return ['deleted' => true];
     }
 
-    private function assertValidClientId(string $clientId): string
+    private function assertValidClientId(string $clientId, bool $allowMetadataDocumentUrl = false): string
     {
         $clientId = trim($clientId);
+
+        if (
+            $allowMetadataDocumentUrl
+            && CimdClientResolver::isUrlClientId($clientId)
+            && strlen($clientId) <= CimdClientResolver::MAX_CLIENT_ID_LENGTH
+        ) {
+            return $clientId;
+        }
 
         if ($clientId === '' || strlen($clientId) !== 32 || !ctype_xdigit($clientId)) {
             throw new BadRequestException(Piwik::translate('OAuth2_ClientIdException'));
