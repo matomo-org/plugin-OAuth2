@@ -199,7 +199,7 @@ class CimdClientResolver
         if (
             strlen($clientId) > self::MAX_CLIENT_ID_LENGTH
             || strpos($clientId, 'https://') !== 0
-            || preg_match('/[\s\x00-\x1F\x7F\\\\?#]/', $clientId) === 1
+            || preg_match('/[\s\x00-\x1F\x7F\\\\?#&\'"<>]/', $clientId) === 1
         ) {
             return false;
         }

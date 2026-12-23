@@ -138,6 +138,20 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         $this->assertSame([], FakeCimdDocumentFetcher::$requests);
     }
 
+    public function test_resolve_rejectsEveryCharacterThatApiRequestsEncode()
+    {
+        for ($code = 0x21; $code < 0x7F; $code++) {
+            $character = chr($code);
+            if (Common::sanitizeInputValue($character) === $character) {
+                continue;
+            }
+
+            $this->assertResolveFails(CimdClientException::INVALID, true, 'https://connector.example/a' . $character . 'client.json');
+        }
+
+        $this->assertSame([], FakeCimdDocumentFetcher::$requests);
+    }
+
     public function getInvalidClientIds(): array
     {
         return [
@@ -151,6 +165,11 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
             'dot dot segment' => ['https://connector.example/a/../client.json'],
             'whitespace' => ['https://connector.example/client .json'],
             'backslash' => ['https://connector.example/a\\client.json'],
+            'ampersand' => ['https://connector.example/a&client.json'],
+            'apostrophe' => ["https://connector.example/a'client.json"],
+            'double quote' => ['https://connector.example/a"client.json'],
+            'less than' => ['https://connector.example/a<client.json'],
+            'greater than' => ['https://connector.example/a>client.json'],
             'longer than 80 characters' => ['https://connector.example/' . str_repeat('a', 60) . '.json'],
             'the issuer' => ['https://matomo.example/analytics'],
         ];

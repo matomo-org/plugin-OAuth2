@@ -215,6 +215,39 @@ class CimdAuthorizeTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestC
         $this->assertNull($this->getClientModel()->find(self::CLIENT_ID));
     }
 
+    public function test_get_showsAnErrorInsteadOfRedirectingForAnInvalidRequest()
+    {
+        $html = $this->requestAuthorize($this->authorizeQuery('unknown'));
+
+        $this->assertSame(Piwik::translate('OAuth2_InvalidAuthorizationRequest'), $html);
+        $this->assertArrayNotHasKey('Location', Common::$headersSentInTests);
+    }
+
+    public function test_get_showsAnErrorInsteadOfRedirectingForAStoredClientIdWithSurroundingSpaces()
+    {
+        $this->authorizeAndExchange();
+
+        $query = $this->authorizeQuery('unknown');
+        $query['client_id'] = ' ' . self::CLIENT_ID . ' ';
+        $html = $this->requestAuthorize($query);
+
+        $this->assertSame(Piwik::translate('OAuth2_InvalidAuthorizationRequest'), $html);
+        $this->assertArrayNotHasKey('Location', Common::$headersSentInTests);
+    }
+
+    public function test_get_showsAnErrorInsteadOfRedirectingForAStoredClientIdFromBasicAuth()
+    {
+        $this->authorizeAndExchange();
+
+        $query = $this->authorizeQuery('unknown');
+        $query['client_id'] = '';
+        $_SERVER['PHP_AUTH_USER'] = self::CLIENT_ID;
+        $html = $this->requestAuthorize($query);
+
+        $this->assertSame(Piwik::translate('OAuth2_InvalidAuthorizationRequest'), $html);
+        $this->assertArrayNotHasKey('Location', Common::$headersSentInTests);
+    }
+
     public function test_post_deny_storesNoClientAndRedirectsWithTheIssuer()
     {
         $this->requestAuthorize($this->authorizeQuery(), $this->consentForm('deny'));

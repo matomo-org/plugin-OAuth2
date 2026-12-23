@@ -94,7 +94,9 @@ class Controller extends ControllerAdmin
         // A client that identifies itself by a URL is fetched here, so that its errors are shown to
         // the user instead of being sent to a redirect URI that comes from the same document.
         $clientId = Request::fromGet()->getParameter('client_id', '');
-        if (is_string($clientId) && CimdClientResolver::isUrlClientId($clientId)) {
+        $clientId = is_scalar($clientId) ? trim((string) $clientId) : '';
+        $isCimdClient = CimdClientResolver::isUrlClientId($clientId);
+        if ($isCimdClient) {
             if ($this->hasCimdFetchFailedRecently($clientId)) {
                 return $this->renderCimdClientError(new CimdClientException(CimdClientException::UNAVAILABLE));
             }
@@ -117,6 +119,11 @@ class Controller extends ControllerAdmin
             $authRequest = $authServer->validateAuthorizationRequest($psrRequest);
         } catch (OAuthServerException $e) {
             $this->logOAuthRequestFailure('authorize', $e);
+
+            if ($isCimdClient || $clientId === '') {
+                return $this->renderUnauthorized(Piwik::translate('OAuth2_InvalidAuthorizationRequest'));
+            }
+
             return $this->emitResponse($e->generateHttpResponse(new Response()));
         } catch (\Throwable $e) {
             $this->logOAuthRequestFailure('authorize', $e);
