@@ -95,6 +95,8 @@ public function extendAuthorizationServerMetadata(array &$metadata)
 
 This is the recommended way to contribute optional RFC 8414 fields such as `registration_endpoint`, `introspection_endpoint`, `revocation_endpoint`, or `jwks_uri`.
 
+Do not change `issuer`. The `iss` parameter of authorization responses always comes from the Matomo URL, so a different `issuer` makes clients reject every authorization response.
+
 ### Making the discovery URL reachable
 
 The discovery path lives at the domain root, outside Matomo's `index.php`, so the web server has to serve something there.
@@ -244,9 +246,10 @@ When a user starts the connection, Matomo fetches the document from the client's
 - Tokens act as the user who allowed access.
 - You can pause, resume or delete the client in the client list, but not edit it. A deleted client is added again the next time a user allows it. To block a client, pause it or remove its host from the allowed hosts.
 - Turning the setting off, or removing a host from the allowed hosts, also stops the tokens these clients already have.
-- At most 1000 such clients can be added. Delete the ones you no longer use to add new ones.
+- At most 1000 such clients can be added. Delete the ones you no longer use to add new ones. Any user with view access can add a client for a document they host, so if many users have access, enter the allowed hosts.
+- If the document of a stored client names another client ID, Matomo revokes the tokens of all users of that client. No activity log entry is written.
 
-Matomo fetches the document over a connection that only reaches public IP addresses and does not use a configured proxy. A document is kept for the time its `Cache-Control` header gives, between 5 minutes and 24 hours (1 hour without the header). The document must be at most 5 KB, list `none` as its token endpoint authentication method, allow the `authorization_code` grant and list its redirect URIs, which must use `https` (or `http` on a loopback address). The client ID URL can have at most 80 characters.
+Matomo fetches the document over a connection that only reaches public IP addresses. This needs the PHP curl extension. Matomo does not send the request through a configured proxy: if `[proxy] host` is set, add the client hosts to `[proxy] exclude`, or Matomo rejects these clients and logs the reason. A document is kept for the time its `Cache-Control` header gives, between 5 minutes and 24 hours (1 hour without the header). The document must be at most 5 KB, list `none` as its token endpoint authentication method, allow the `authorization_code` grant and list its redirect URIs, which must use `https` (or `http` on a loopback address). The client ID URL can have at most 80 characters.
 
 ## OAuth Flow Overview
 

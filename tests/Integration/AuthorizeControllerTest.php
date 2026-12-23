@@ -260,6 +260,22 @@ class AuthorizeControllerTest extends \Piwik\Tests\Framework\TestCase\Integratio
         $this->assertSame(1, substr_count($html, 'value="matomo:read"'));
     }
 
+    public function test_get_redirectsAnUnknownScopeWithTheErrorStateAndIssuer()
+    {
+        $client = $this->createClient(['matomo:admin']);
+
+        $this->requestAuthorize($this->authorizeQuery($client, 'matomo:unknown'));
+
+        $redirectParams = $this->parseRedirectOrSkip();
+        $this->assertSame('invalid_scope', $redirectParams['error']);
+        $this->assertSame('test-state', $redirectParams['state']);
+        $this->assertSame(
+            StaticContainer::get(\Piwik\Plugins\OAuth2\Service\AuthorizationServerMetadata::class)->getIssuer(),
+            $redirectParams['iss']
+        );
+        $this->assertResponseCodeSent(302, 'Found');
+    }
+
     public function test_post_allow_issuesAuthCodeNarrowedToSelectedScope()
     {
         $client = $this->createClient(['matomo:admin']);

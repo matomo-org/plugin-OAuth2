@@ -9,7 +9,9 @@
 
 namespace Piwik\Plugins\OAuth2\Service;
 
+use Matomo\Cache\Lazy;
 use Piwik\Date;
+use Piwik\Http\EgressBlockedException;
 use Piwik\Log\LoggerInterface;
 use Piwik\Piwik;
 use Piwik\Plugins\OAuth2\Entities\ClientEntity;
@@ -58,7 +60,8 @@ class CimdClientResolver
         private AccessTokenModel $accessTokenModel,
         private AuthCodeModel $authCodeModel,
         private AuthorizationServerMetadata $metadata,
-        private LoggerInterface $logger
+        private LoggerInterface $logger,
+        private Lazy $cache
     ) {
     }
 
@@ -113,7 +116,7 @@ class CimdClientResolver
             throw new CimdClientException(CimdClientException::NOT_ALLOWED);
         }
 
-        $client = $this->fetchClient($clientId);
+        $client = $this->loadClient($clientId);
         $this->unregisteredClients[$clientId] = $client;
 
         return $this->makeEntity($client);
@@ -233,22 +236,12 @@ class CimdClientResolver
             throw new CimdClientException(CimdClientException::NOT_ALLOWED);
         }
 
-        $now = Date::now()->getTimestamp();
-
-        if ($this->toTimestamp($row['metadata_expires_at'] ?? null) > $now) {
+        if ($this->toTimestamp($row['metadata_expires_at'] ?? null) > Date::now()->getTimestamp()) {
             return $this->makeEntity($row);
         }
 
-        // a successful fetch keeps the client for at least MIN_CACHE_SECONDS, so an expired client
-        // fetched this recently failed, and is not fetched again yet
-        if ($this->toTimestamp($row['metadata_fetched_at'] ?? null) > $now - self::RETRY_AFTER_FAILURE_SECONDS) {
-            throw new CimdClientException(CimdClientException::UNAVAILABLE);
-        }
-
-        $this->clientModel->setMetadataFetchedAt($row['client_id'], Date::now()->getDatetime());
-
         try {
-            $client = $this->fetchClient($row['client_id']);
+            $client = $this->loadClient($row['client_id']);
         } catch (CimdClientException $e) {
             if ($e->getReason() === CimdClientException::CLIENT_ID_MISMATCH) {
                 $this->refreshTokenModel->revokeByClient($row['client_id']);
@@ -271,10 +264,45 @@ class CimdClientResolver
         return $this->makeEntity($client);
     }
 
+    /**
+     * Returns the validated document of a client ID from the cache, or fetches it. A failure is
+     * kept for RETRY_AFTER_FAILURE_SECONDS, so the same reason is reported until then.
+     */
+    private function loadClient(string $clientId): array
+    {
+        $cacheId = 'OAuth2-cimd-' . hash('sha256', $clientId);
+        $cached = $this->cache->fetch($cacheId);
+
+        if (is_array($cached) && isset($cached['client']) && is_array($cached['client'])) {
+            return $cached['client'];
+        }
+
+        if (is_array($cached) && isset($cached['reason']) && is_string($cached['reason'])) {
+            throw new CimdClientException($cached['reason']);
+        }
+
+        try {
+            $client = $this->fetchClient($clientId);
+        } catch (CimdClientException $e) {
+            $this->cache->save($cacheId, ['reason' => $e->getReason()], self::RETRY_AFTER_FAILURE_SECONDS);
+            throw $e;
+        }
+
+        $lifetime = $this->toTimestamp($client['expires_at']) - Date::now()->getTimestamp();
+        if ($lifetime > 0) {
+            $this->cache->save($cacheId, ['client' => $client], $lifetime);
+        }
+
+        return $client;
+    }
+
     private function fetchClient(string $clientId): array
     {
         try {
             $response = $this->fetcher->fetch($clientId);
+        } catch (EgressBlockedException $e) {
+            $this->logRejection($clientId, CimdClientException::NOT_ALLOWED, $e->getMessage());
+            throw new CimdClientException(CimdClientException::NOT_ALLOWED, $e);
         } catch (\Throwable $e) {
             $this->logRejection($clientId, CimdClientException::UNAVAILABLE, get_class($e));
             throw new CimdClientException(CimdClientException::UNAVAILABLE, $e);

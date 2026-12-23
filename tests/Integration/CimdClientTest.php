@@ -10,11 +10,14 @@
 namespace Piwik\Plugins\OAuth2\tests\Integration;
 
 use Matomo\Dependencies\OAuth2\League\OAuth2\Server\Exception\OAuthServerException;
+use Piwik\Cache;
 use Piwik\Common;
 use Piwik\Config;
 use Piwik\Container\StaticContainer;
 use Piwik\Date;
 use Piwik\Db;
+use Piwik\Http\EgressBlockedException;
+use Piwik\Log\LoggerInterface;
 use Piwik\Piwik;
 use Piwik\Plugins\OAuth2\Model\ClientModel;
 use Piwik\Plugins\OAuth2\Model\RefreshTokenModel;
@@ -51,6 +54,7 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         OAuth2TestKeys::install();
         FakeAccess::clearAccess(true);
         FakeCimdDocumentFetcher::reset();
+        Cache::getLazyCache()->flushAll();
 
         Config::getInstance()->General['enable_trusted_host_check'] = 0;
         $_SERVER['HTTPS'] = 'on';
@@ -362,6 +366,58 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         $this->assertSame([self::CLIENT_ID], FakeCimdDocumentFetcher::$requests);
     }
 
+    public function test_resolve_keepsTheFetchTimeOfAStoredClientWhenTheFetchFails()
+    {
+        $this->storeClient();
+        $this->expireClient();
+        $fetchedAt = $this->clientModel->find(self::CLIENT_ID)['metadata_fetched_at'];
+        FakeCimdDocumentFetcher::fail(self::CLIENT_ID, new \Exception('timeout'));
+
+        $this->assertResolveFails(CimdClientException::UNAVAILABLE, false);
+
+        $this->assertSame($fetchedAt, $this->clientModel->find(self::CLIENT_ID)['metadata_fetched_at']);
+    }
+
+    public function test_resolve_fetchesAnUnregisteredClientOnceForSeveralRequests()
+    {
+        FakeCimdDocumentFetcher::serveDocument(self::CLIENT_ID, self::makeDocument());
+
+        $this->resolver->resolve(self::CLIENT_ID, true);
+        $client = $this->makeResolver()->resolve(self::CLIENT_ID, true);
+
+        $this->assertSame('Test Connector', $client->getName());
+        $this->assertSame([self::CLIENT_ID], FakeCimdDocumentFetcher::$requests);
+    }
+
+    public function test_resolve_reportsTheSameRejectionAgainWithoutFetching()
+    {
+        FakeCimdDocumentFetcher::serveDocument(self::CLIENT_ID, self::makeDocument(self::CLIENT_ID, ['redirect_uris' => []]));
+
+        $this->assertResolveFails(CimdClientException::INVALID);
+        $this->resolver = $this->makeResolver();
+        $this->assertResolveFails(CimdClientException::INVALID);
+
+        $this->assertSame([self::CLIENT_ID], FakeCimdDocumentFetcher::$requests);
+    }
+
+    public function test_resolve_rejectsAnEgressRefusalAsNotAllowedAndLogsItsMessage()
+    {
+        FakeCimdDocumentFetcher::fail(self::CLIENT_ID, new EgressBlockedException('egress refused for test'));
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('info')->with(
+            $this->anything(),
+            $this->callback(function (array $context) {
+                return $context['reason'] === CimdClientException::NOT_ALLOWED && $context['detail'] === 'egress refused for test';
+            })
+        );
+        $this->resolver = $this->makeResolver(['logger' => $logger]);
+
+        $this->assertResolveFails(CimdClientException::NOT_ALLOWED);
+        $this->assertResolveFails(CimdClientException::NOT_ALLOWED);
+
+        $this->assertSame([self::CLIENT_ID], FakeCimdDocumentFetcher::$requests);
+    }
+
     public function test_resolve_revokesTheTokensOfTheClientWhenTheDocumentNamesAnotherClient()
     {
         $this->storeClient();
@@ -491,11 +547,18 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         $this->resolver->register(self::CLIENT_ID);
 
         // a new resolver, as a later request would use
-        $this->resolver = StaticContainer::getContainer()->make(CimdClientResolver::class);
+        $this->resolver = $this->makeResolver();
+    }
+
+    private function makeResolver(array $parameters = []): CimdClientResolver
+    {
+        return StaticContainer::getContainer()->make(CimdClientResolver::class, $parameters);
     }
 
     private function expireClient(): void
     {
+        Cache::getLazyCache()->flushAll();
+
         Db::query(
             'UPDATE ' . Common::prefixTable('oauth2_client') . ' SET metadata_fetched_at = ?, metadata_expires_at = ? WHERE client_id = ?',
             [Date::now()->subHour(2)->getDatetime(), Date::now()->subHour(1)->getDatetime(), self::CLIENT_ID]

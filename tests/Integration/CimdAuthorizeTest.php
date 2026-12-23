@@ -11,6 +11,7 @@ namespace Piwik\Plugins\OAuth2\tests\Integration;
 
 use Matomo\Dependencies\OAuth2\Nyholm\Psr7\Response;
 use Matomo\Dependencies\OAuth2\Nyholm\Psr7\ServerRequest;
+use Piwik\Cache;
 use Piwik\Common;
 use Piwik\Config;
 use Piwik\Container\StaticContainer;
@@ -59,6 +60,7 @@ class CimdAuthorizeTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestC
         OAuth2TestKeys::install();
         FakeAccess::clearAccess(true);
         FakeCimdDocumentFetcher::reset();
+        Cache::getLazyCache()->flushAll();
 
         $this->backupGet = $_GET;
         $this->backupPost = $_POST;

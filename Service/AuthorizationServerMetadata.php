@@ -95,7 +95,8 @@ class AuthorizationServerMetadata
          *
          * Other plugins (e.g. an MCP or AI integration) can use this to add or override fields,
          * such as `registration_endpoint`, `introspection_endpoint`, `revocation_endpoint`,
-         * `jwks_uri`, or any custom discovery metadata.
+         * `jwks_uri`, or any custom discovery metadata. Listeners must not change `issuer`: the
+         * `iss` parameter of authorization responses always uses the issuer of the Matomo URL.
          *
          * @param array &$metadata The JSON-serializable metadata document.
          */

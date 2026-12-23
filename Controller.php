@@ -97,17 +97,9 @@ class Controller extends ControllerAdmin
         $clientId = is_scalar($clientId) ? trim((string) $clientId) : '';
         $isCimdClient = CimdClientResolver::isUrlClientId($clientId);
         if ($isCimdClient) {
-            if ($this->hasCimdFetchFailedRecently($clientId)) {
-                return $this->renderCimdClientError(new CimdClientException(CimdClientException::UNAVAILABLE));
-            }
-
             try {
                 $this->cimdClientResolver->resolve($clientId, true);
             } catch (CimdClientException $e) {
-                if ($e->isTransient()) {
-                    $this->rememberCimdFetchFailure($clientId);
-                }
-
                 return $this->renderCimdClientError($e);
             }
         }
@@ -397,18 +389,6 @@ class Controller extends ControllerAdmin
     private function getConsentSession(): SessionNamespace
     {
         return new SessionNamespace('OAuth2');
-    }
-
-    private function hasCimdFetchFailedRecently(string $clientId): bool
-    {
-        return ($this->getConsentSession()->getIterator()['cimdFetchFailedClientId'] ?? null) === $clientId;
-    }
-
-    private function rememberCimdFetchFailure(string $clientId): void
-    {
-        $session = $this->getConsentSession();
-        $session->__set('cimdFetchFailedClientId', $clientId);
-        $session->setExpirationSeconds(CimdClientResolver::RETRY_AFTER_FAILURE_SECONDS, 'cimdFetchFailedClientId');
     }
 
     private function isCimdClient(ClientEntityInterface $client): bool

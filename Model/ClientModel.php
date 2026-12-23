@@ -189,14 +189,6 @@ class ClientModel
         return (int) Db::fetchOne('SELECT COUNT(*) FROM ' . $this->table . ' WHERE type = ?', [$type]);
     }
 
-    public function setMetadataFetchedAt(string $clientId, string $fetchedAt): void
-    {
-        Db::query(
-            'UPDATE ' . $this->table . ' SET metadata_fetched_at = ? WHERE client_id = ?',
-            [$fetchedAt, $clientId]
-        );
-    }
-
     public function delete(string $clientId): void
     {
         Db::query('DELETE FROM ' . $this->table . ' WHERE client_id = ?', [$clientId]);
