@@ -301,8 +301,8 @@ class CimdClientResolver
         try {
             $response = $this->fetcher->fetch($clientId);
         } catch (EgressBlockedException $e) {
-            $this->logRejection($clientId, CimdClientException::NOT_ALLOWED, $e->getMessage());
-            throw new CimdClientException(CimdClientException::NOT_ALLOWED, $e);
+            $this->logRejection($clientId, CimdClientException::UNAVAILABLE, $e->getMessage());
+            throw new CimdClientException(CimdClientException::UNAVAILABLE, $e);
         } catch (\Throwable $e) {
             $this->logRejection($clientId, CimdClientException::UNAVAILABLE, get_class($e));
             throw new CimdClientException(CimdClientException::UNAVAILABLE, $e);
@@ -341,7 +341,11 @@ class CimdClientResolver
 
     private function validateDocument(string $clientId, array $document): array
     {
-        if (($document['client_id'] ?? null) !== $clientId) {
+        if (!isset($document['client_id']) || !is_string($document['client_id'])) {
+            $this->reject($clientId, 'client_id');
+        }
+
+        if ($document['client_id'] !== $clientId) {
             $this->logRejection($clientId, CimdClientException::CLIENT_ID_MISMATCH, 'client_id');
             throw new CimdClientException(CimdClientException::CLIENT_ID_MISMATCH);
         }

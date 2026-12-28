@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\OAuth2\Service;
 
 use Piwik\Http;
+use Piwik\Version;
 
 class CimdDocumentFetcher
 {
@@ -23,7 +24,7 @@ class CimdDocumentFetcher
         $response = Http::sendHttpRequest(
             $url,
             self::TIMEOUT_SECONDS,
-            null,
+            'Matomo/' . Version::VERSION,
             null,
             0,
             false,

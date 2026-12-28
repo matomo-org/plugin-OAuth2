@@ -235,7 +235,7 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
     {
         return [
             'other client_id' => [['client_id' => 'https://connector.example/other.json'], CimdClientException::CLIENT_ID_MISMATCH],
-            'no client_id' => [['client_id' => null], CimdClientException::CLIENT_ID_MISMATCH],
+            'no client_id' => [['client_id' => null]],
             'client secret' => [['client_secret' => 'secret']],
             'client secret expiry' => [['client_secret_expires_at' => 0]],
             'jwks and jwks_uri' => [['jwks' => ['keys' => []], 'jwks_uri' => 'https://connector.example/jwks']],
@@ -400,20 +400,20 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         $this->assertSame([self::CLIENT_ID], FakeCimdDocumentFetcher::$requests);
     }
 
-    public function test_resolve_rejectsAnEgressRefusalAsNotAllowedAndLogsItsMessage()
+    public function test_resolve_reportsAnEgressRefusalAsUnavailableAndLogsItsMessage()
     {
         FakeCimdDocumentFetcher::fail(self::CLIENT_ID, new EgressBlockedException('egress refused for test'));
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())->method('info')->with(
             $this->anything(),
             $this->callback(function (array $context) {
-                return $context['reason'] === CimdClientException::NOT_ALLOWED && $context['detail'] === 'egress refused for test';
+                return $context['reason'] === CimdClientException::UNAVAILABLE && $context['detail'] === 'egress refused for test';
             })
         );
         $this->resolver = $this->makeResolver(['logger' => $logger]);
 
-        $this->assertResolveFails(CimdClientException::NOT_ALLOWED);
-        $this->assertResolveFails(CimdClientException::NOT_ALLOWED);
+        $this->assertResolveFails(CimdClientException::UNAVAILABLE);
+        $this->assertResolveFails(CimdClientException::UNAVAILABLE);
 
         $this->assertSame([self::CLIENT_ID], FakeCimdDocumentFetcher::$requests);
     }
@@ -429,6 +429,49 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
 
         $this->assertTrue(StaticContainer::get(RefreshTokenModel::class)->isRevoked('cimd-refresh'));
         $this->assertTrue(StaticContainer::get(\Piwik\Plugins\OAuth2\Model\AccessTokenModel::class)->isRevoked('cimd-access'));
+    }
+
+    /**
+     * @dataProvider getDocumentsWithoutAClientId
+     */
+    public function test_resolve_keepsTheTokensWhenTheDocumentHasNoClientId(array $document)
+    {
+        $this->storeClient();
+        $this->expireClient();
+        $this->insertRefreshToken('cimd-refresh');
+        FakeCimdDocumentFetcher::serveDocument(self::CLIENT_ID, $document);
+
+        $this->assertResolveFails(CimdClientException::INVALID, false);
+
+        $this->assertFalse(StaticContainer::get(RefreshTokenModel::class)->isRevoked('cimd-refresh'));
+        $this->assertFalse(StaticContainer::get(\Piwik\Plugins\OAuth2\Model\AccessTokenModel::class)->isRevoked('cimd-access'));
+    }
+
+    public function getDocumentsWithoutAClientId(): array
+    {
+        $document = self::makeDocument();
+        unset($document['client_id']);
+
+        return [
+            'no client_id' => [$document],
+            'client_id not a string' => [self::makeDocument(self::CLIENT_ID, ['client_id' => ['x']])],
+            'unrelated JSON object' => [['status' => 'maintenance']],
+        ];
+    }
+
+    public function test_clientRepository_answersAnEgressRefusalWithServiceUnavailable()
+    {
+        $this->storeClient();
+        $this->expireClient();
+        FakeCimdDocumentFetcher::fail(self::CLIENT_ID, new EgressBlockedException('egress refused for test'));
+
+        try {
+            StaticContainer::get(ClientRepository::class)->getClientEntity(self::CLIENT_ID);
+            $this->fail('expected an exception');
+        } catch (OAuthServerException $e) {
+            $this->assertSame(503, $e->getHttpStatusCode());
+            $this->assertSame('temporarily_unavailable', $e->getErrorType());
+        }
     }
 
     public function test_resolve_rejectsAClientIdThatDiffersFromAStoredOneOnlyInCase()
