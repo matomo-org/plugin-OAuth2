@@ -105,6 +105,39 @@ class WellKnownMetadataTest extends \Piwik\Tests\Framework\TestCase\IntegrationT
         $this->assertSame('https://matomo.example/analytics', $this->makeMetadata()->build()['issuer']);
     }
 
+    /**
+     * @dataProvider getCleanRoutes
+     */
+    public function test_getIssuer_doesNotDependOnTheCleanRoutes(string $requestUri, string $expectedIssuer)
+    {
+        $this->simulateRequest('matomo.example', $requestUri);
+
+        $this->assertSame($expectedIssuer, $this->makeMetadata()->getIssuer());
+    }
+
+    public function getCleanRoutes(): array
+    {
+        return [
+            'authorize' => ['/oauth2/authorize?client_id=a', 'https://matomo.example'],
+            'token' => ['/oauth2/token', 'https://matomo.example'],
+            'trailing slash' => ['/oauth2/authorize/', 'https://matomo.example'],
+            'subdirectory' => ['/analytics/oauth2/authorize', 'https://matomo.example/analytics'],
+            'Matomo in a directory named oauth2' => ['/oauth2/index.php', 'https://matomo.example/oauth2'],
+        ];
+    }
+
+    public function test_build_listsNoneOnlyWhenAPublicClientCanUseTheTokenEndpoint()
+    {
+        $this->settings->enableAuthorizationCode->setValue(false);
+        $this->assertContains('none', $this->makeMetadata()->build()['token_endpoint_auth_methods_supported']);
+
+        $this->settings->enableRefreshTokens->setValue(false);
+        $this->assertSame(
+            ['client_secret_basic', 'client_secret_post'],
+            $this->makeMetadata()->build()['token_endpoint_auth_methods_supported']
+        );
+    }
+
     public function test_build_usesGivenIssuer()
     {
         $metadata = $this->makeMetadata()->build('https://other.example');

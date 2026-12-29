@@ -11,7 +11,6 @@ namespace Piwik\Plugins\OAuth2\Service;
 
 use Matomo\Cache\Lazy;
 use Piwik\Date;
-use Piwik\Http\EgressBlockedException;
 use Piwik\Log\LoggerInterface;
 use Piwik\Piwik;
 use Piwik\Plugins\OAuth2\Entities\ClientEntity;
@@ -34,6 +33,7 @@ class CimdClientResolver
     public const DEFAULT_CACHE_SECONDS = 3600;
     public const RETRY_AFTER_FAILURE_SECONDS = 60;
     public const MAX_CLIENTS = 1000;
+    public const MAX_LOG_DETAIL_LENGTH = 255;
 
     /**
      * The scope a client from a metadata document can get at most. The superuser scope is never
@@ -147,6 +147,8 @@ class CimdClientResolver
             return;
         }
 
+        $this->revokeCredentials($client['client_id']);
+
         /**
          * Triggered after an OAuth client that identifies itself by the URL of its client metadata
          * document was added, when a user allowed its first authorization request.
@@ -242,12 +244,10 @@ class CimdClientResolver
         }
 
         try {
-            $client = $this->loadClient($row['client_id']);
+            $client = $this->loadClient($row['client_id'], $this->toTimestamp($row['metadata_fetched_at'] ?? null));
         } catch (CimdClientException $e) {
             if ($e->getReason() === CimdClientException::CLIENT_ID_MISMATCH) {
-                $this->refreshTokenModel->revokeByClient($row['client_id']);
-                $this->accessTokenModel->revokeByClient($row['client_id']);
-                $this->authCodeModel->revokeByClient($row['client_id']);
+                $this->revokeCredentials($row['client_id']);
             }
 
             throw $e;
@@ -265,33 +265,50 @@ class CimdClientResolver
         return $this->makeEntity($client);
     }
 
+    private function revokeCredentials(string $clientId): void
+    {
+        $this->refreshTokenModel->revokeByClient($clientId);
+        $this->accessTokenModel->revokeByClient($clientId);
+        $this->authCodeModel->revokeByClient($clientId);
+    }
+
     /**
      * Returns the validated document of a client ID from the cache, or fetches it. A failure is
-     * kept for RETRY_AFTER_FAILURE_SECONDS, so the same reason is reported until then.
+     * kept for RETRY_AFTER_FAILURE_SECONDS, so the same reason is reported until then. A cached
+     * document that was fetched before $minFetchedAt is not used.
+     *
+     * Client IDs share 256 cache entries, so users cannot fill the cache with new URLs.
      */
-    private function loadClient(string $clientId): array
+    private function loadClient(string $clientId, int $minFetchedAt = 0): array
     {
-        $cacheId = 'OAuth2-cimd-' . hash('sha256', $clientId);
+        $cacheId = 'OAuth2-cimd-' . substr(hash('sha256', $clientId), 0, 2);
         $cached = $this->cache->fetch($cacheId);
+        if (!is_array($cached) || ($cached['client_id'] ?? null) !== $clientId) {
+            $cached = [];
+        }
 
-        if (is_array($cached) && isset($cached['client']) && is_array($cached['client'])) {
+        if (
+            isset($cached['client'])
+            && is_array($cached['client'])
+            && $this->toTimestamp($cached['client']['fetched_at'] ?? null) >= $minFetchedAt
+        ) {
             return $cached['client'];
         }
 
-        if (is_array($cached) && isset($cached['reason']) && is_string($cached['reason'])) {
+        if (isset($cached['reason']) && is_string($cached['reason'])) {
             throw new CimdClientException($cached['reason']);
         }
 
         try {
             $client = $this->fetchClient($clientId);
         } catch (CimdClientException $e) {
-            $this->cache->save($cacheId, ['reason' => $e->getReason()], self::RETRY_AFTER_FAILURE_SECONDS);
+            $this->cache->save($cacheId, ['client_id' => $clientId, 'reason' => $e->getReason()], self::RETRY_AFTER_FAILURE_SECONDS);
             throw $e;
         }
 
         $lifetime = $this->toTimestamp($client['expires_at']) - Date::now()->getTimestamp();
         if ($lifetime > 0) {
-            $this->cache->save($cacheId, ['client' => $client], $lifetime);
+            $this->cache->save($cacheId, ['client_id' => $clientId, 'client' => $client], $lifetime);
         }
 
         return $client;
@@ -301,11 +318,8 @@ class CimdClientResolver
     {
         try {
             $response = $this->fetcher->fetch($clientId);
-        } catch (EgressBlockedException $e) {
-            $this->logRejection($clientId, CimdClientException::UNAVAILABLE, $e->getMessage());
-            throw new CimdClientException(CimdClientException::UNAVAILABLE, $e);
         } catch (\Throwable $e) {
-            $this->logRejection($clientId, CimdClientException::UNAVAILABLE, get_class($e));
+            $this->logRejection($clientId, CimdClientException::UNAVAILABLE, $e->getMessage());
             throw new CimdClientException(CimdClientException::UNAVAILABLE, $e);
         }
 
@@ -509,10 +523,10 @@ class CimdClientResolver
 
     private function logRejection(string $clientId, string $reason, string $detail): void
     {
-        $this->logger->info('OAuth2: The client metadata document {clientId} was rejected: {reason} ({detail})', [
+        $this->logger->warning('OAuth2: The client metadata document {clientId} was rejected: {reason} ({detail})', [
             'clientId' => substr((string) preg_replace('/[\x00-\x1F\x7F]/', '', $clientId), 0, 2 * self::MAX_CLIENT_ID_LENGTH),
             'reason' => $reason,
-            'detail' => $detail,
+            'detail' => substr((string) preg_replace('/[\x00-\x1F\x7F]/', ' ', $detail), 0, self::MAX_LOG_DETAIL_LENGTH),
         ]);
     }
 }

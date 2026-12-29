@@ -29,6 +29,8 @@ class AuthorizationServerMetadata
      */
     public const WELL_KNOWN_PATH = '/.well-known/oauth-authorization-server';
 
+    private const CLEAN_ROUTE_PATTERN = '~/oauth2/(authorize|token)/?$~';
+
     public function __construct(
         private SystemSettings $settings,
         private ScopeRepository $scopeRepository
@@ -75,7 +77,11 @@ class AuthorizationServerMetadata
         }
 
         $metadata['grant_types_supported'] = $grantTypes;
-        $metadata['token_endpoint_auth_methods_supported'] = ['client_secret_basic', 'client_secret_post', 'none'];
+        $metadata['token_endpoint_auth_methods_supported'] = ['client_secret_basic', 'client_secret_post'];
+
+        if ($authorizationCodeEnabled || $refreshTokensEnabled) {
+            $metadata['token_endpoint_auth_methods_supported'][] = 'none';
+        }
 
         if ($authorizationCodeEnabled) {
             $metadata['authorization_response_iss_parameter_supported'] = true;
@@ -123,6 +129,11 @@ class AuthorizationServerMetadata
         // and resolves the host and any subdirectory automatically.
         if (strpos($currentUrl, self::WELL_KNOWN_PATH) !== false) {
             return rtrim(str_replace(self::WELL_KNOWN_PATH, '', $currentUrl), '/');
+        }
+
+        // Requested through one of the optional clean routes, by a rewrite that keeps the original path.
+        if (preg_match(self::CLEAN_ROUTE_PATTERN, $currentUrl) === 1) {
+            return (string) preg_replace(self::CLEAN_ROUTE_PATTERN, '', $currentUrl);
         }
 
         // Requested as index.php?module=OAuth2&action=metadata, either directly or through a

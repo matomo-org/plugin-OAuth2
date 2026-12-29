@@ -134,6 +134,23 @@ class CimdDocumentFetcherTest extends \Piwik\Tests\Framework\TestCase\Integratio
         $this->assertSame($url, $response['effectiveUrl']);
     }
 
+    public function test_resolve_rejectsARedirectStatusWithoutALocation()
+    {
+        Piwik::addAction('Http.sendHttpRequest', function ($url, $params, &$response, &$status) {
+            $response = '';
+            $status = 302;
+        });
+
+        try {
+            StaticContainer::get(CimdClientResolver::class)->resolve(self::CLIENT_ID, true);
+            $this->fail('expected the client to be rejected');
+        } catch (CimdClientException $e) {
+            $this->assertSame(CimdClientException::INVALID, $e->getReason());
+        }
+
+        $this->assertSame([self::CLIENT_ID], $this->requestedUrls);
+    }
+
     public function test_resolve_reportsAHostThatCannotBeResolvedAsUnavailable()
     {
         self::$resolvedIps = [];

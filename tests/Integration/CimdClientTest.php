@@ -10,6 +10,8 @@
 namespace Piwik\Plugins\OAuth2\tests\Integration;
 
 use Matomo\Dependencies\OAuth2\League\OAuth2\Server\Exception\OAuthServerException;
+use Matomo\Cache\Backend\ArrayCache;
+use Matomo\Cache\Lazy;
 use Piwik\Cache;
 use Piwik\Common;
 use Piwik\Config;
@@ -225,7 +227,7 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
     {
         FakeCimdDocumentFetcher::$responses[self::CLIENT_ID] = ['status' => 0, 'headers' => [], 'data' => '', 'effectiveUrl' => '', 'redirected' => true];
         $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects($this->once())->method('info')->with(
+        $logger->expects($this->once())->method('warning')->with(
             $this->anything(),
             $this->callback(function (array $context) {
                 return $context['reason'] === CimdClientException::INVALID && $context['detail'] === 'redirected';
@@ -435,7 +437,7 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
     {
         FakeCimdDocumentFetcher::fail(self::CLIENT_ID, new EgressBlockedException('egress refused for test'));
         $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects($this->once())->method('info')->with(
+        $logger->expects($this->once())->method('warning')->with(
             $this->anything(),
             $this->callback(function (array $context) {
                 return $context['reason'] === CimdClientException::UNAVAILABLE && $context['detail'] === 'egress refused for test';
@@ -446,6 +448,113 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         $this->assertResolveFails(CimdClientException::UNAVAILABLE);
         $this->assertResolveFails(CimdClientException::UNAVAILABLE);
 
+        $this->assertSame([self::CLIENT_ID], FakeCimdDocumentFetcher::$requests);
+    }
+
+    public function test_resolve_logsTheMessageOfAFailedRequestOnOneLine()
+    {
+        FakeCimdDocumentFetcher::fail(self::CLIENT_ID, new \Exception("connection timed out\nsecond line" . str_repeat('a', 300)));
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('warning')->with(
+            $this->anything(),
+            $this->callback(function (array $context) {
+                return strpos($context['detail'], 'connection timed out') !== false
+                    && strpos($context['detail'], "\n") === false
+                    && strlen($context['detail']) <= 255;
+            })
+        );
+        $this->resolver = $this->makeResolver(['logger' => $logger]);
+
+        $this->assertResolveFails(CimdClientException::UNAVAILABLE);
+    }
+
+    public function test_resolve_ignoresACachedDocumentOlderThanTheStoredOne()
+    {
+        FakeCimdDocumentFetcher::serveDocument(
+            self::CLIENT_ID,
+            self::makeDocument(self::CLIENT_ID, ['redirect_uris' => [self::REDIRECT_URI, 'https://connector.example/old']]),
+            ['cache-control' => 'max-age=86400']
+        );
+        $this->resolver->resolve(self::CLIENT_ID, true);
+        $this->resolver->register(self::CLIENT_ID);
+        $this->clientModel->updateMetadataDocumentClient(
+            self::CLIENT_ID,
+            'Newer',
+            [self::REDIRECT_URI],
+            ['authorization_code'],
+            Date::now()->addPeriod(10, 'minute')->getDatetime(),
+            Date::now()->subSeconds(1)->getDatetime()
+        );
+        FakeCimdDocumentFetcher::serveDocument(self::CLIENT_ID, self::makeDocument());
+
+        $client = $this->makeResolver()->resolve(self::CLIENT_ID, false);
+
+        $this->assertSame([self::REDIRECT_URI], (array) $client->getRedirectUri());
+        $this->assertSame([self::REDIRECT_URI], $this->clientModel->find(self::CLIENT_ID)['redirect_uris']);
+        $this->assertSame([self::CLIENT_ID, self::CLIENT_ID], FakeCimdDocumentFetcher::$requests);
+    }
+
+    public function test_resolve_usesALimitedNumberOfCacheEntries()
+    {
+        $cache = $this->makeRecordingCache();
+        $resolver = $this->makeResolver(['cache' => $cache]);
+
+        for ($i = 0; $i < 600; $i++) {
+            try {
+                $resolver->resolve('https://connector.example/' . $i, true);
+            } catch (CimdClientException $e) {
+                continue;
+            }
+        }
+
+        $this->assertCount(600, FakeCimdDocumentFetcher::$requests);
+        $this->assertLessThanOrEqual(256, count($cache->lifetimes));
+    }
+
+    public function test_resolve_doesNotUseTheCacheEntryOfAnotherClient()
+    {
+        $cache = $this->makeRecordingCache();
+        FakeCimdDocumentFetcher::serveDocument(self::CLIENT_ID, self::makeDocument());
+        $this->makeResolver(['cache' => $cache])->resolve(self::CLIENT_ID, true);
+        $entry = $cache->fetch(array_key_first($cache->lifetimes));
+
+        $lazy = $this->createMock(Lazy::class);
+        $lazy->method('fetch')->willReturn($entry);
+        $otherClientId = 'https://connector.example/other.json';
+        FakeCimdDocumentFetcher::serveDocument($otherClientId, self::makeDocument($otherClientId));
+
+        $client = $this->makeResolver(['cache' => $lazy])->resolve($otherClientId, true);
+
+        $this->assertSame($otherClientId, $client->getIdentifier());
+        $this->assertSame([self::CLIENT_ID, $otherClientId], FakeCimdDocumentFetcher::$requests);
+    }
+
+    public function test_resolve_keepsAFailureForSixtySeconds()
+    {
+        $cache = $this->makeRecordingCache();
+        FakeCimdDocumentFetcher::fail(self::CLIENT_ID, new \Exception('timeout'));
+        $this->resolver = $this->makeResolver(['cache' => $cache]);
+
+        $this->assertResolveFails(CimdClientException::UNAVAILABLE);
+
+        $this->assertSame([60], array_values($cache->lifetimes));
+    }
+
+    public function test_resolve_checksThePolicyBeforeTheCache()
+    {
+        FakeCimdDocumentFetcher::serveDocument(self::CLIENT_ID, self::makeDocument());
+        $this->resolver->resolve(self::CLIENT_ID, true);
+
+        $this->settings->clientMetadataDocumentHosts->setValue(['other.example']);
+        $this->resolver = $this->makeResolver();
+        $this->assertResolveFails(CimdClientException::NOT_ALLOWED);
+
+        $this->settings->clientMetadataDocumentHosts->setValue(['connector.example']);
+        $this->settings->enableClientMetadataDocuments->setValue(false);
+        $this->assertResolveFails(CimdClientException::NOT_ALLOWED);
+
+        $this->settings->enableClientMetadataDocuments->setValue(true);
+        $this->assertSame(self::CLIENT_ID, $this->resolver->resolve(self::CLIENT_ID, true)->getIdentifier());
         $this->assertSame([self::CLIENT_ID], FakeCimdDocumentFetcher::$requests);
     }
 
@@ -622,6 +731,20 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
 
         // a new resolver, as a later request would use
         $this->resolver = $this->makeResolver();
+    }
+
+    private function makeRecordingCache(): Lazy
+    {
+        return new class (new ArrayCache()) extends Lazy {
+            public array $lifetimes = [];
+
+            public function save($id, $data, $lifeTime = 0)
+            {
+                $this->lifetimes[$id] = $lifeTime;
+
+                return parent::save($id, $data, $lifeTime);
+            }
+        };
     }
 
     private function makeResolver(array $parameters = []): CimdClientResolver

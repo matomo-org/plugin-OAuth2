@@ -357,6 +357,49 @@ class CimdAuthorizeTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestC
         $this->assertNotNull($this->getClientModel()->find(self::CLIENT_ID));
     }
 
+    public function test_deletedClient_tokenStoredDuringTheDeleteStaysInvalidAfterTheNextConsent()
+    {
+        $tokens = $this->authorizeAndExchange();
+        $table = Common::prefixTable('oauth2_access_token');
+        $row = Db::fetchRow('SELECT * FROM ' . $table . ' WHERE client_id = ?', [self::CLIENT_ID]);
+
+        StaticContainer::get(\Piwik\Plugins\OAuth2\Service\ClientManager::class)->delete(self::CLIENT_ID);
+        Db::query(
+            'INSERT INTO ' . $table . ' (' . implode(', ', array_keys($row)) . ') VALUES (' . Common::getSqlStringFieldsArray($row) . ')',
+            array_values($row)
+        );
+
+        $newTokens = $this->authorizeAndExchange();
+
+        $this->assertNull($this->authenticateWithToken($tokens['access_token']));
+        $this->assertInstanceOf(Oauth2Auth::class, $this->authenticateWithToken($newTokens['access_token']));
+    }
+
+    /**
+     * @dataProvider getLoopbackRedirectUris
+     */
+    public function test_get_acceptsAnyPortOfALoopbackAddress(string $documentUri, string $requestedUri, bool $isAccepted)
+    {
+        FakeCimdDocumentFetcher::serveDocument(
+            self::CLIENT_ID,
+            CimdClientTest::makeDocument(self::CLIENT_ID, ['redirect_uris' => [$documentUri]])
+        );
+
+        $html = $this->requestAuthorize(array_merge($this->authorizeQuery(), ['redirect_uri' => $requestedUri]));
+
+        $this->assertSame($isAccepted, strpos($html, 'name="nonce"') !== false);
+    }
+
+    public function getLoopbackRedirectUris(): array
+    {
+        return [
+            'IPv4' => ['http://127.0.0.1/callback', 'http://127.0.0.1:49152/callback', true],
+            'IPv6' => ['http://[::1]/callback', 'http://[::1]:49152/callback', true],
+            'other path' => ['http://127.0.0.1/callback', 'http://127.0.0.1:49152/other', false],
+            'localhost' => ['http://localhost/callback', 'http://localhost:49152/callback', false],
+        ];
+    }
+
     public function test_tokens_stopWorkingAndAreRemovedWhenTheUserIsDeleted()
     {
         $tokens = $this->authorizeAndExchangeAs(self::USER_LOGIN);
