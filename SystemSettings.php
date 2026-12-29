@@ -104,6 +104,10 @@ class SystemSettings extends BaseSystemSettings
 
                 $hosts = self::normalizeHosts($value);
 
+                if (empty($hosts) && $this->enableClientMetadataDocuments->getValue()) {
+                    throw new BadRequestException(Piwik::translate('OAuth2_ClientMetadataDocumentHostsRequired'));
+                }
+
                 if (count($hosts) > self::MAX_CLIENT_METADATA_DOCUMENT_HOSTS) {
                     throw new BadRequestException(Piwik::translate(
                         'OAuth2_ClientMetadataDocumentHostsTooMany',

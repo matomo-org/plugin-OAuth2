@@ -236,7 +236,7 @@ Some clients, such as ChatGPT and Codex, identify themselves by the `https` URL 
 
 1. Go to **Administration → System → General settings → OAuth 2.0**.
 2. Turn on **Allow clients that identify themselves by a client metadata document (CIMD)**.
-3. Optional: in **Allowed hosts for client metadata documents**, enter the hosts you trust, one per line (for example `chatgpt.com`). If the list is empty, any `https` host is allowed.
+3. In **Allowed hosts for client metadata documents**, enter the hosts you trust, one per line (for example `chatgpt.com`). At least one host is required: only clients on these hosts can connect.
 4. In the client, enter the URL of the Matomo MCP server: `https://{domain}/index.php?module=API&method=McpServer.mcp&format=mcp`. The client finds the authorization server through the discovery document.
 
 When a user starts the connection, Matomo fetches the document from the client's URL and shows the consent screen with the client name and its host. The client is added to the client list, labelled as a metadata document client, when a user allows access for the first time.
@@ -246,7 +246,7 @@ When a user starts the connection, Matomo fetches the document from the client's
 - Tokens act as the user who allowed access.
 - You can pause, resume or delete the client in the client list, but not edit it. A deleted client is added again the next time a user allows it. To block a client, pause it or remove its host from the allowed hosts.
 - Turning the setting off, or removing a host from the allowed hosts, also stops the tokens these clients already have.
-- At most 1000 such clients can be added. Delete the ones you no longer use to add new ones. Any user with view access can add a client for a document they host, so if many users have access, enter the allowed hosts.
+- At most 1000 such clients can be added. Delete the ones you no longer use to add new ones. Any user with view access can add a client for a document on an allowed host, so only allow hosts whose content you trust.
 - If the document of a stored client names another client ID, Matomo revokes the tokens of all users of that client. No activity log entry is written.
 
 Matomo fetches the document over a connection that only reaches public IP addresses. This needs the PHP curl extension. Matomo does not send the request through a configured proxy: if `[proxy] host` is set, add the client hosts to `[proxy] exclude`. Otherwise Matomo cannot fetch the documents: users see that the client is temporarily unavailable, and the log gives the reason. The request sends the user agent `Matomo/<version>` and no user data. A document is kept for the time its `Cache-Control` header gives, between 5 minutes and 24 hours (1 hour without the header). The document must be at most 5 KB, list `none` as its token endpoint authentication method, allow the `authorization_code` grant and list its redirect URIs, which must use `https` (or `http` on a loopback address). The client ID URL can have at most 80 characters. Its host must be in lowercase ASCII, without a trailing dot (an internationalised name must use its `xn--` form). Matomo does not follow redirects: the document must be at the client ID URL.

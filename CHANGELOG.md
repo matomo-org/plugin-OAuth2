@@ -1,7 +1,7 @@
 ## Changelog
 
 6.2.0
-- Added optional support for OAuth Client ID Metadata Documents (CIMD), so clients such as ChatGPT and Codex can connect without a client created by hand. It is off by default and can be limited to a list of trusted hosts. These clients get at most the admin scope
+- Added optional support for OAuth Client ID Metadata Documents (CIMD), so clients such as ChatGPT and Codex can connect without a client created by hand. It is off by default and only accepts clients on the hosts you allow. These clients get at most the admin scope
 - The authorization server metadata now lists the `none` token endpoint authentication method of public clients, and every authorization response carries the `iss` parameter (RFC 9207)
 - An authorization request without a `scope` now offers every scope the client and the user can have, instead of failing
 - New event `OAuth2.addCimdClient.end`: it is triggered when a client metadata document client is added to the client list

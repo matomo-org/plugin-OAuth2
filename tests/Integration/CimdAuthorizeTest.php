@@ -85,6 +85,7 @@ class CimdAuthorizeTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestC
 
         $this->settings = StaticContainer::get(SystemSettings::class);
         $this->settings->enableClientMetadataDocuments->setValue(true);
+        $this->settings->clientMetadataDocumentHosts->setValue(['connector.example']);
 
         $this->codeVerifier = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
 
@@ -317,6 +318,17 @@ class CimdAuthorizeTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestC
         $tokens = $this->authorizeAndExchange();
 
         $this->settings->clientMetadataDocumentHosts->setValue(['other.example']);
+
+        $this->assertNull($this->authenticateWithToken($tokens['access_token']));
+    }
+
+    public function test_tokens_stopWorkingWhenTheAllowlistIsEmptied()
+    {
+        $tokens = $this->authorizeAndExchange();
+
+        $this->settings->enableClientMetadataDocuments->setValue(false);
+        $this->settings->clientMetadataDocumentHosts->setValue([]);
+        $this->settings->enableClientMetadataDocuments->setValue(true);
 
         $this->assertNull($this->authenticateWithToken($tokens['access_token']));
     }

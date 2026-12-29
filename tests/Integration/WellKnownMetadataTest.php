@@ -60,9 +60,13 @@ class WellKnownMetadataTest extends \Piwik\Tests\Framework\TestCase\IntegrationT
         $this->assertArrayNotHasKey('client_id_metadata_document_supported', $metadata);
     }
 
-    public function test_build_announcesClientMetadataDocumentsOnlyWhenEnabled()
+    public function test_build_announcesClientMetadataDocumentsOnlyWhenEnabledWithAllowedHosts()
     {
         $this->settings->enableClientMetadataDocuments->setValue(true);
+
+        $this->assertArrayNotHasKey('client_id_metadata_document_supported', $this->makeMetadata()->build());
+
+        $this->settings->clientMetadataDocumentHosts->setValue(['connector.example']);
 
         $this->assertTrue($this->makeMetadata()->build()['client_id_metadata_document_supported']);
 

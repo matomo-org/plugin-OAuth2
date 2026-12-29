@@ -63,7 +63,7 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
 
         $this->settings = StaticContainer::get(SystemSettings::class);
         $this->settings->enableClientMetadataDocuments->setValue(true);
-        $this->settings->clientMetadataDocumentHosts->setValue([]);
+        $this->settings->clientMetadataDocumentHosts->setValue(['connector.example']);
 
         $this->resolver = StaticContainer::get(CimdClientResolver::class);
         $this->clientModel = StaticContainer::get(ClientModel::class);
@@ -129,6 +129,19 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         $this->settings->clientMetadataDocumentHosts->setValue(['other.example', 'Connector.Example']);
 
         $this->assertSame(self::CLIENT_ID, $this->resolver->resolve(self::CLIENT_ID, true)->getIdentifier());
+    }
+
+    public function test_resolve_acceptsNoClientWhileTheAllowlistIsEmpty()
+    {
+        $this->storeClient();
+        FakeCimdDocumentFetcher::reset();
+        $this->settings->enableClientMetadataDocuments->setValue(false);
+        $this->settings->clientMetadataDocumentHosts->setValue([]);
+        $this->settings->enableClientMetadataDocuments->setValue(true);
+
+        $this->assertResolveFails(CimdClientException::NOT_ALLOWED);
+        $this->assertFalse($this->resolver->isAllowed(self::CLIENT_ID));
+        $this->assertSame([], FakeCimdDocumentFetcher::$requests);
     }
 
     /**

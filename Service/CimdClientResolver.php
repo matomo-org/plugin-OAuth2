@@ -192,7 +192,7 @@ class CimdClientResolver
         $allowedHosts = SystemSettings::normalizeHosts($this->settings->clientMetadataDocumentHosts->getValue());
         $host = strtolower((string) parse_url($clientId, PHP_URL_HOST));
 
-        if (!empty($allowedHosts) && !in_array($host, $allowedHosts, true)) {
+        if (!in_array($host, $allowedHosts, true)) {
             throw new CimdClientException(CimdClientException::NOT_ALLOWED);
         }
     }

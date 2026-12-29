@@ -55,6 +55,30 @@ class SystemSettingsTest extends \Piwik\Tests\Framework\TestCase\IntegrationTest
     }
 
     /**
+     * @dataProvider getEmptyHostLists
+     */
+    public function test_clientMetadataDocumentHosts_areRequiredWhileTheSettingIsOn(array $hosts)
+    {
+        $this->settings->clientMetadataDocumentHosts->setValue($hosts);
+        $this->assertSame([], $this->settings->clientMetadataDocumentHosts->getValue());
+
+        $this->settings->enableClientMetadataDocuments->setValue(true);
+
+        $this->expectException(\Piwik\Http\BadRequestException::class);
+        $this->expectExceptionMessage('OAuth2_ClientMetadataDocumentHostsRequired');
+
+        $this->settings->clientMetadataDocumentHosts->setValue($hosts);
+    }
+
+    public function getEmptyHostLists(): array
+    {
+        return [
+            'no entry' => [[]],
+            'blank entries' => [['', ' ']],
+        ];
+    }
+
+    /**
      * @dataProvider getInvalidHostLists
      */
     public function test_clientMetadataDocumentHosts_rejectInvalidValues(array $hosts)

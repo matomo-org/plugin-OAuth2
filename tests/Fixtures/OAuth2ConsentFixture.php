@@ -37,6 +37,11 @@ class OAuth2ConsentFixture extends OAuth2Fixture
 
         $settings = StaticContainer::get(SystemSettings::class);
         $settings->enableClientMetadataDocuments->setValue(true);
+        $settings->clientMetadataDocumentHosts->setValue([
+            'connector.example',
+            'stored-connector.example',
+            'paused-connector.example',
+        ]);
         $settings->save();
 
         StaticContainer::get(ClientModel::class)->addMetadataDocumentClient(

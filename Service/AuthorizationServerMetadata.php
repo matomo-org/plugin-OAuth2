@@ -80,7 +80,10 @@ class AuthorizationServerMetadata
         if ($authorizationCodeEnabled) {
             $metadata['authorization_response_iss_parameter_supported'] = true;
 
-            if ($this->settings->enableClientMetadataDocuments->getValue()) {
+            if (
+                $this->settings->enableClientMetadataDocuments->getValue()
+                && !empty(SystemSettings::normalizeHosts($this->settings->clientMetadataDocumentHosts->getValue()))
+            ) {
                 $metadata['client_id_metadata_document_supported'] = true;
             }
         }

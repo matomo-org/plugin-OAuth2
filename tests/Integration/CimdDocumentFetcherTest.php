@@ -60,7 +60,7 @@ class CimdDocumentFetcherTest extends \Piwik\Tests\Framework\TestCase\Integratio
 
         $settings = StaticContainer::get(SystemSettings::class);
         $settings->enableClientMetadataDocuments->setValue(true);
-        $settings->clientMetadataDocumentHosts->setValue([]);
+        $settings->clientMetadataDocumentHosts->setValue([(string) parse_url(self::CLIENT_ID, PHP_URL_HOST)]);
 
         self::$resolvedIps = ['93.184.215.14'];
         $this->sentRequest = null;
