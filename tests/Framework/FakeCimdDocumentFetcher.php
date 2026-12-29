@@ -41,6 +41,7 @@ class FakeCimdDocumentFetcher extends CimdDocumentFetcher
             'headers' => $headers,
             'data' => $body,
             'effectiveUrl' => $effectiveUrl ?? $url,
+            'redirected' => false,
         ];
     }
 

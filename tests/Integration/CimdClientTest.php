@@ -176,6 +176,9 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
             'greater than' => ['https://connector.example/a>client.json'],
             'longer than 80 characters' => ['https://connector.example/' . str_repeat('a', 60) . '.json'],
             'the issuer' => ['https://matomo.example/analytics'],
+            'uppercase host' => ['https://Connector.example/client.json'],
+            'non-ASCII host' => ["https://connect\u{f6}r.example/client.json"],
+            'host with a trailing dot' => ['https://connector.example./client.json'],
         ];
     }
 
@@ -197,12 +200,27 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
             'not found' => [404, $document, null, CimdClientException::INVALID],
             'server error' => [503, $document, null, CimdClientException::UNAVAILABLE],
             'rate limited' => [429, $document, null, CimdClientException::UNAVAILABLE],
-            'redirected' => [200, $document, 'https://connector.example/other.json', CimdClientException::INVALID],
+            'other final URL' => [200, $document, 'https://connector.example/other.json', CimdClientException::INVALID],
             'too large' => [200, (string) json_encode(self::makeDocument(self::CLIENT_ID, ['logo' => str_repeat('a', 5200)])), null, CimdClientException::INVALID],
             'not json' => [200, '<html></html>', null, CimdClientException::INVALID],
             'json list' => [200, '[1, 2]', null, CimdClientException::INVALID],
             'too deep' => [200, (string) json_encode(self::makeDocument(self::CLIENT_ID, ['x' => [[[[[[[[1]]]]]]]]])), null, CimdClientException::INVALID],
         ];
+    }
+
+    public function test_resolve_rejectsARedirectAndLogsIt()
+    {
+        FakeCimdDocumentFetcher::$responses[self::CLIENT_ID] = ['status' => 0, 'headers' => [], 'data' => '', 'effectiveUrl' => '', 'redirected' => true];
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('info')->with(
+            $this->anything(),
+            $this->callback(function (array $context) {
+                return $context['reason'] === CimdClientException::INVALID && $context['detail'] === 'redirected';
+            })
+        );
+        $this->resolver = $this->makeResolver(['logger' => $logger]);
+
+        $this->assertResolveFails(CimdClientException::INVALID);
     }
 
     public function test_resolve_reportsAFailedRequestAsUnavailable()

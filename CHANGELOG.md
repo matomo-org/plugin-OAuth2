@@ -4,6 +4,9 @@
 - Added optional support for OAuth Client ID Metadata Documents (CIMD), so clients such as ChatGPT and Codex can connect without a client created by hand. It is off by default and can be limited to a list of trusted hosts. These clients get at most the admin scope
 - The authorization server metadata now lists the `none` token endpoint authentication method of public clients, and every authorization response carries the `iss` parameter (RFC 9207)
 - An authorization request without a `scope` now offers every scope the client and the user can have, instead of failing
+- New event `OAuth2.addCimdClient.end`: it is triggered when a client metadata document client is added to the client list
+- Listeners of `OAuth2.authorizationServerMetadata` must not change `issuer`, because the `iss` parameter of authorization responses always comes from the Matomo URL
+- API: `getClients` and `getClient` return the type `cimd` and the new fields `metadata_fetched_at` and `metadata_expires_at`. `getClient`, `setClientActive` and `deleteClient` accept the URL of a `cimd` client. `updateClient` and `rotateSecret` do not accept it
 
 6.1.4 - 2026-12-21
 - Hardened refresh token validation: a refresh token is only accepted while the access token it was issued with still exists. Clients holding such a token need to be authorized again

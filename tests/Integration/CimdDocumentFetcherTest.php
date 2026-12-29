@@ -18,6 +18,7 @@ use Piwik\Plugins\OAuth2\Service\CimdClientException;
 use Piwik\Plugins\OAuth2\Service\CimdClientResolver;
 use Piwik\Plugins\OAuth2\Service\CimdDocumentFetcher;
 use Piwik\Plugins\OAuth2\SystemSettings;
+use Piwik\Tests\Framework\Fixture;
 use Piwik\Tests\Framework\Mock\FakeAccess;
 use Piwik\Version;
 
@@ -36,6 +37,11 @@ class CimdDocumentFetcherTest extends \Piwik\Tests\Framework\TestCase\Integratio
     private static array $resolvedIps = [];
 
     private ?array $sentRequest = null;
+
+    /**
+     * @var string[]
+     */
+    private array $requestedUrls = [];
 
     private array $backupServer = [];
 
@@ -59,7 +65,11 @@ class CimdDocumentFetcherTest extends \Piwik\Tests\Framework\TestCase\Integratio
         self::$resolvedIps = ['93.184.215.14'];
         $this->sentRequest = null;
 
+        $this->requestedUrls = [];
+
         Piwik::addAction('Http.sendHttpRequest', function ($url, $params, &$response, &$status, &$headers) {
+            $this->requestedUrls[] = $url;
+
             if ($url !== self::CLIENT_ID) {
                 return;
             }
@@ -94,6 +104,36 @@ class CimdDocumentFetcherTest extends \Piwik\Tests\Framework\TestCase\Integratio
         $this->assertTrue($this->sentRequest['validateEgressIp']);
     }
 
+    public function test_fetch_asksForJson()
+    {
+        StaticContainer::get(CimdDocumentFetcher::class)->fetch(self::CLIENT_ID);
+
+        $this->assertContains('Accept: application/json', $this->sentRequest['headers']);
+    }
+
+    public function test_fetch_makesOneRequestAndReportsARedirectWithoutFollowingIt()
+    {
+        $this->allowTheTestHost();
+        $url = Fixture::getRootUrl() . 'tests/resources/redirector.php?redirects=1';
+
+        $response = StaticContainer::get(CimdDocumentFetcher::class)->fetch($url);
+
+        $this->assertSame([$url], $this->requestedUrls);
+        $this->assertTrue($response['redirected']);
+    }
+
+    public function test_fetch_reportsAResponseWithoutARedirectAsNotRedirected()
+    {
+        $this->allowTheTestHost();
+        $url = Fixture::getRootUrl() . 'tests/resources/redirector.php?redirects=0';
+
+        $response = StaticContainer::get(CimdDocumentFetcher::class)->fetch($url);
+
+        $this->assertSame(200, $response['status']);
+        $this->assertFalse($response['redirected']);
+        $this->assertSame($url, $response['effectiveUrl']);
+    }
+
     public function test_resolve_reportsAHostThatCannotBeResolvedAsUnavailable()
     {
         self::$resolvedIps = [];
@@ -106,6 +146,22 @@ class CimdDocumentFetcherTest extends \Piwik\Tests\Framework\TestCase\Integratio
         }
 
         $this->assertNull($this->sentRequest);
+    }
+
+    private function allowTheTestHost(): void
+    {
+        $host = (string) parse_url(Fixture::getRootUrl(), PHP_URL_HOST);
+        $allowedRanges = ['127.0.0.1', '::1'];
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            $allowedRanges[] = $host;
+        } else {
+            $allowedRanges = array_merge($allowedRanges, gethostbynamel($host) ?: []);
+        }
+
+        StaticContainer::getContainer()->set(
+            EgressHostValidator::class,
+            new EgressHostValidator(null, array_unique($allowedRanges))
+        );
     }
 
     public function provideContainerConfig()

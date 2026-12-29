@@ -77,12 +77,6 @@ class ClientRepository implements ClientRepositoryInterface
         return password_verify($clientSecret, $row['secret_hash']);
     }
 
-    /**
-     * A client whose owner no longer exists must not take part in any grant, as its tokens would
-     * be issued for a login that is free to be given to somebody else. Clients are paused and lose
-     * their owner when the owner is deleted, so this only ever holds for the ones a failed cleanup
-     * left behind.
-     */
     private function resolveCimdClient(string $clientIdentifier): ?ClientEntity
     {
         try {
@@ -96,6 +90,12 @@ class ClientRepository implements ClientRepositoryInterface
         }
     }
 
+    /**
+     * A client whose owner no longer exists must not take part in any grant, as its tokens would
+     * be issued for a login that is free to be given to somebody else. Clients are paused and lose
+     * their owner when the owner is deleted, so this only ever holds for the ones a failed cleanup
+     * left behind.
+     */
     private function hasExistingOwner(array $row): bool
     {
         if (empty($row['owner_login'])) {

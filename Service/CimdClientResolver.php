@@ -211,6 +211,7 @@ class CimdClientResolver
         if (
             $parts === false
             || empty($parts['host'])
+            || preg_match('/[A-Z\x80-\xFF]|\.$/', $parts['host']) === 1
             || isset($parts['user'])
             || isset($parts['pass'])
             || !isset($parts['path'])
@@ -308,6 +309,10 @@ class CimdClientResolver
             throw new CimdClientException(CimdClientException::UNAVAILABLE, $e);
         }
 
+        if (!empty($response['redirected'])) {
+            $this->reject($clientId, 'redirected');
+        }
+
         $status = $response['status'];
         if ($status === 429 || $status >= 500) {
             $this->logRejection($clientId, CimdClientException::UNAVAILABLE, 'HTTP ' . $status);
@@ -319,7 +324,7 @@ class CimdClientResolver
         }
 
         if ($response['effectiveUrl'] !== $clientId) {
-            $this->reject($clientId, 'redirected');
+            $this->reject($clientId, 'final URL differs');
         }
 
         if (strlen($response['data']) > self::MAX_DOCUMENT_BYTES) {

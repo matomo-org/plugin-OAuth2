@@ -16,26 +16,45 @@ class CimdDocumentFetcher
 {
     public const TIMEOUT_SECONDS = 5;
 
+    private const NO_REDIRECTS_FOLLOW_DEPTH = 5;
+
     /**
-     * @return array{status: int, headers: array, data: string, effectiveUrl: string}
+     * Fetches the document with one request. A redirect is not followed: the result is then marked
+     * as `redirected` and has no data.
+     *
+     * @return array{status: int, headers: array, data: string, effectiveUrl: string, redirected: bool}
      */
     public function fetch(string $url): array
     {
-        $response = Http::sendHttpRequest(
-            $url,
-            self::TIMEOUT_SECONDS,
-            'Matomo/' . Version::VERSION,
-            null,
-            0,
-            false,
-            false,
-            true,
-            'GET',
-            null,
-            null,
-            true,
-            true
-        );
+        try {
+            $response = Http::sendHttpRequestBy(
+                'curl',
+                $url,
+                self::TIMEOUT_SECONDS,
+                'Matomo/' . Version::VERSION,
+                null,
+                null,
+                self::NO_REDIRECTS_FOLLOW_DEPTH,
+                false,
+                false,
+                false,
+                true,
+                'GET',
+                null,
+                null,
+                null,
+                ['Accept: application/json'],
+                null,
+                true,
+                true
+            );
+        } catch (\Exception $e) {
+            if (strpos($e->getMessage(), 'Too many redirects') !== 0) {
+                throw $e;
+            }
+
+            return ['status' => 0, 'headers' => [], 'data' => '', 'effectiveUrl' => '', 'redirected' => true];
+        }
 
         return [
             'status' => (int) ($response['status'] ?? 0),
@@ -43,6 +62,7 @@ class CimdDocumentFetcher
             'data' => (string) ($response['data'] ?? ''),
             // without the final URL a redirect cannot be told apart, so the document is rejected
             'effectiveUrl' => (string) ($response['effectiveUrl'] ?? ''),
+            'redirected' => false,
         ];
     }
 }

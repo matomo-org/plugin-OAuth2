@@ -11,10 +11,13 @@ namespace Piwik\Plugins\OAuth2\tests\Integration;
 
 use Matomo\Dependencies\OAuth2\Nyholm\Psr7\Response;
 use Matomo\Dependencies\OAuth2\Nyholm\Psr7\ServerRequest;
+use Piwik\Auth\Password;
 use Piwik\Cache;
 use Piwik\Common;
 use Piwik\Config;
 use Piwik\Container\StaticContainer;
+use Piwik\Date;
+use Piwik\Db;
 use Piwik\NoAccessException;
 use Piwik\Piwik;
 use Piwik\Plugins\OAuth2\API;
@@ -28,6 +31,9 @@ use Piwik\Plugins\OAuth2\SystemSettings;
 use Piwik\Plugins\OAuth2\tests\Fixtures\OAuth2Fixture;
 use Piwik\Plugins\OAuth2\tests\Framework\FakeCimdDocumentFetcher;
 use Piwik\Plugins\OAuth2\tests\Framework\OAuth2TestKeys;
+use Piwik\Plugins\UsersManager\API as UsersManagerAPI;
+use Piwik\Plugins\UsersManager\Model as UserModel;
+use Piwik\Plugins\UsersManager\UsersManager;
 use Piwik\Session\SessionFingerprint;
 use Piwik\Tests\Framework\Mock\FakeAccess;
 
@@ -43,6 +49,7 @@ class CimdAuthorizeTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestC
     private const CLIENT_ID = CimdClientTest::CLIENT_ID;
     private const REDIRECT_URI = CimdClientTest::REDIRECT_URI;
     private const ISSUER = 'https://matomo.example';
+    private const USER_LOGIN = 'cimd_token_user';
 
     private SystemSettings $settings;
     private string $codeVerifier;
@@ -338,6 +345,35 @@ class CimdAuthorizeTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestC
         $this->assertNotNull($this->getClientModel()->find(self::CLIENT_ID));
     }
 
+    public function test_tokens_stopWorkingAndAreRemovedWhenTheUserIsDeleted()
+    {
+        $tokens = $this->authorizeAndExchangeAs(self::USER_LOGIN);
+
+        FakeAccess::clearAccess(true);
+        UsersManagerAPI::getInstance()->deleteUser(self::USER_LOGIN);
+
+        $this->assertNull($this->authenticateWithToken($tokens['access_token']));
+        $this->assertSame(400, $this->requestToken([
+            'grant_type' => 'refresh_token',
+            'client_id' => self::CLIENT_ID,
+            'refresh_token' => $tokens['refresh_token'],
+        ])->getStatusCode());
+        $this->assertSame(0, (int) Db::fetchOne(
+            'SELECT COUNT(*) FROM ' . Common::prefixTable('oauth2_access_token') . ' WHERE user_login = ?',
+            [self::USER_LOGIN]
+        ));
+        $this->assertTrue($this->getClientModel()->find(self::CLIENT_ID)['active']);
+    }
+
+    public function test_tokens_stopWorkingWhenTheUserRowIsGoneWithoutTheCleanup()
+    {
+        $tokens = $this->authorizeAndExchangeAs(self::USER_LOGIN);
+
+        Db::query('DELETE FROM ' . Common::prefixTable('user') . ' WHERE login = ?', [self::USER_LOGIN]);
+
+        $this->assertNull($this->authenticateWithToken($tokens['access_token']));
+    }
+
     public function test_authorizationCode_cannotBeUsedTwice()
     {
         $code = $this->authorize();
@@ -364,6 +400,27 @@ class CimdAuthorizeTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestC
 
         $this->assertSame(401, $response->getStatusCode());
         $this->assertSame([], FakeCimdDocumentFetcher::$requests);
+    }
+
+    private function authorizeAndExchangeAs(string $login): array
+    {
+        $this->createUser($login);
+        FakeAccess::clearAccess(false, [], [1], $login);
+        $this->signInThroughSession($login);
+
+        $tokens = $this->authorizeAndExchange();
+        $this->assertInstanceOf(Oauth2Auth::class, $this->authenticateWithToken($tokens['access_token']));
+
+        return $tokens;
+    }
+
+    private function createUser(string $login): void
+    {
+        $userModel = new UserModel();
+        if (empty($userModel->getUser($login))) {
+            $password = (new Password())->hash(UsersManager::getPasswordHash('test-password'));
+            $userModel->addUser($login, $password, $login . '@example.org', Date::now()->getDatetime());
+        }
     }
 
     private function authorizeAndExchange(): array
