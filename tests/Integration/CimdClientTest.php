@@ -212,14 +212,14 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         $document = (string) json_encode(self::makeDocument());
 
         return [
-            'not found' => [404, $document, null, CimdClientException::INVALID],
+            'not found' => [404, $document, null, CimdClientException::NO_DOCUMENT],
             'server error' => [503, $document, null, CimdClientException::UNAVAILABLE],
             'rate limited' => [429, $document, null, CimdClientException::UNAVAILABLE],
             'other final URL' => [200, $document, 'https://connector.example/other.json', CimdClientException::INVALID],
             'too large' => [200, (string) json_encode(self::makeDocument(self::CLIENT_ID, ['logo' => str_repeat('a', 5200)])), null, CimdClientException::INVALID],
-            'not json' => [200, '<html></html>', null, CimdClientException::INVALID],
-            'json list' => [200, '[1, 2]', null, CimdClientException::INVALID],
-            'too deep' => [200, (string) json_encode(self::makeDocument(self::CLIENT_ID, ['x' => [[[[[[[[1]]]]]]]]])), null, CimdClientException::INVALID],
+            'not json' => [200, '<html></html>', null, CimdClientException::NO_DOCUMENT],
+            'json list' => [200, '[1, 2]', null, CimdClientException::NO_DOCUMENT],
+            'too deep' => [200, (string) json_encode(self::makeDocument(self::CLIENT_ID, ['x' => [[[[[[[[1]]]]]]]]])), null, CimdClientException::NO_DOCUMENT],
         ];
     }
 
@@ -230,12 +230,12 @@ class CimdClientTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
         $logger->expects($this->once())->method('warning')->with(
             $this->anything(),
             $this->callback(function (array $context) {
-                return $context['reason'] === CimdClientException::INVALID && $context['detail'] === 'redirected';
+                return $context['reason'] === CimdClientException::NO_DOCUMENT && $context['detail'] === 'redirected';
             })
         );
         $this->resolver = $this->makeResolver(['logger' => $logger]);
 
-        $this->assertResolveFails(CimdClientException::INVALID);
+        $this->assertResolveFails(CimdClientException::NO_DOCUMENT);
     }
 
     public function test_resolve_reportsAFailedRequestAsUnavailable()

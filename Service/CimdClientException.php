@@ -14,6 +14,7 @@ class CimdClientException extends \Exception
     public const NOT_ALLOWED = 'not_allowed';
     public const NOT_REGISTERED = 'not_registered';
     public const INVALID = 'invalid';
+    public const NO_DOCUMENT = 'no_document';
     public const CLIENT_ID_MISMATCH = 'client_id_mismatch';
     public const UNAVAILABLE = 'unavailable';
 

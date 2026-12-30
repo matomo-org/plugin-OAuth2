@@ -20,6 +20,7 @@ class UiTestCimdDocumentFetcher extends CimdDocumentFetcher
     public const STORED_CLIENT_ID = 'https://stored-connector.example/client.json';
     public const PAUSED_CLIENT_ID = 'https://paused-connector.example/client.json';
     public const REDIRECT_URI = 'https://connector.example/callback';
+    public const LOCAL_REDIRECT_URI = 'http://localhost/callback';
     public const CLIENT_NAME = 'Connector <b>bold</b> & "quoted"';
 
     public function fetch(string $url): array
@@ -34,7 +35,7 @@ class UiTestCimdDocumentFetcher extends CimdDocumentFetcher
             'data' => (string) json_encode([
                 'client_id' => self::CLIENT_ID,
                 'client_name' => self::CLIENT_NAME,
-                'redirect_uris' => [self::REDIRECT_URI],
+                'redirect_uris' => [self::REDIRECT_URI, self::LOCAL_REDIRECT_URI],
                 'grant_types' => ['authorization_code', 'refresh_token'],
                 'token_endpoint_auth_method' => 'none',
             ]),

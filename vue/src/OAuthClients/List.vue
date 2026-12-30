@@ -301,7 +301,10 @@ export default defineComponent({
       const safeClientName = Matomo.helper.htmlEntities(client.name || client.client_id);
       this.confirmDeleteLabel = this.translate('OAuth2_AdminDeleteConfirm', safeClientName);
       this.clientToDelete = client;
-      this.showDeleteConfirmModal = true;
+      // PasswordConfirmation reads its slot when it opens, so the slot has to be rendered before
+      this.$nextTick(() => {
+        this.showDeleteConfirmModal = true;
+      });
     },
     onDeleteConfirmed(passwordConfirmation: string) {
       this.showDeleteConfirmModal = false;

@@ -5,6 +5,7 @@
 - The authorization server metadata now lists the `none` token endpoint authentication method of public clients, and every authorization response carries the `iss` parameter (RFC 9207)
 - An authorization request without a `scope` now offers every scope the client and the user can have, instead of failing
 - An authorization request with an empty `client_id` now shows an error message as text with HTTP 400, instead of a JSON error
+- The consent screen now says that a super user can revoke access, instead of the account settings
 - New event `OAuth2.addCimdClient.end`: it is triggered when a client metadata document client is added to the client list
 - Listeners of `OAuth2.authorizationServerMetadata` must not change `issuer`, because the `iss` parameter of authorization responses always comes from the Matomo URL
 - API: `getClients` and `getClient` return the type `cimd` and the new fields `metadata_fetched_at` and `metadata_expires_at`. `getClient`, `setClientActive` and `deleteClient` accept the URL of a `cimd` client. `updateClient` and `rotateSecret` do not accept it

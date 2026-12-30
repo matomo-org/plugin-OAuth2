@@ -116,6 +116,11 @@ class CimdClientResolver
             throw new CimdClientException(CimdClientException::NOT_ALLOWED);
         }
 
+        if (!$this->clientModel->hasMetadataColumns()) {
+            $this->logRejection($clientId, CimdClientException::UNAVAILABLE, 'the database update of this plugin is pending');
+            throw new CimdClientException(CimdClientException::UNAVAILABLE);
+        }
+
         $client = $this->loadClient($clientId);
         $this->unregisteredClients[$clientId] = $client;
 
@@ -199,6 +204,11 @@ class CimdClientResolver
         }
     }
 
+    public static function isLoopbackHost(string $host): bool
+    {
+        return in_array(strtolower($host), self::LOOPBACK_HOSTS, true);
+    }
+
     private function isValidClientIdUrl(string $clientId): bool
     {
         if (
@@ -248,6 +258,11 @@ class CimdClientResolver
         } catch (CimdClientException $e) {
             if ($e->getReason() === CimdClientException::CLIENT_ID_MISMATCH) {
                 $this->revokeCredentials($row['client_id']);
+            }
+
+            // without a document there is nothing that says the client is no longer valid
+            if ($e->getReason() === CimdClientException::NO_DOCUMENT) {
+                throw new CimdClientException(CimdClientException::UNAVAILABLE, $e);
             }
 
             throw $e;
@@ -324,7 +339,7 @@ class CimdClientResolver
         }
 
         if (!empty($response['redirected'])) {
-            $this->reject($clientId, 'redirected');
+            $this->reject($clientId, 'redirected', CimdClientException::NO_DOCUMENT);
         }
 
         $status = $response['status'];
@@ -334,7 +349,7 @@ class CimdClientResolver
         }
 
         if ($status !== 200) {
-            $this->reject($clientId, 'HTTP ' . $status);
+            $this->reject($clientId, 'HTTP ' . $status, CimdClientException::NO_DOCUMENT);
         }
 
         if ($response['effectiveUrl'] !== $clientId) {
@@ -347,7 +362,7 @@ class CimdClientResolver
 
         $document = json_decode($response['data'], true, 8);
         if (!is_array($document) || array_is_list($document)) {
-            $this->reject($clientId, 'not a JSON object');
+            $this->reject($clientId, 'not a JSON object', CimdClientException::NO_DOCUMENT);
         }
 
         $client = $this->validateDocument($clientId, $document);
@@ -447,7 +462,7 @@ class CimdClientResolver
             return true;
         }
 
-        return $scheme === 'http' && in_array(strtolower($parts['host']), self::LOOPBACK_HOSTS, true);
+        return $scheme === 'http' && self::isLoopbackHost($parts['host']);
     }
 
     private function isListOfStrings($value): bool
@@ -515,10 +530,10 @@ class CimdClientResolver
         return Date::factory($datetime)->getTimestamp();
     }
 
-    private function reject(string $clientId, string $detail): never
+    private function reject(string $clientId, string $detail, string $reason = CimdClientException::INVALID): never
     {
-        $this->logRejection($clientId, CimdClientException::INVALID, $detail);
-        throw new CimdClientException(CimdClientException::INVALID);
+        $this->logRejection($clientId, $reason, $detail);
+        throw new CimdClientException($reason);
     }
 
     private function logRejection(string $clientId, string $reason, string $detail): void

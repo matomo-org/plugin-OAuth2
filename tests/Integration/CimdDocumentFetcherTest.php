@@ -145,7 +145,7 @@ class CimdDocumentFetcherTest extends \Piwik\Tests\Framework\TestCase\Integratio
             StaticContainer::get(CimdClientResolver::class)->resolve(self::CLIENT_ID, true);
             $this->fail('expected the client to be rejected');
         } catch (CimdClientException $e) {
-            $this->assertSame(CimdClientException::INVALID, $e->getReason());
+            $this->assertSame(CimdClientException::NO_DOCUMENT, $e->getReason());
         }
 
         $this->assertSame([self::CLIENT_ID], $this->requestedUrls);

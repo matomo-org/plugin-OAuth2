@@ -23,6 +23,12 @@
             {% if clientHost %}
                 <div class="client-host">{{ 'OAuth2_AuthorizeClientHost'|translate(clientHost) }}</div>
             {% endif %}
+            {% if redirectHost %}
+                <div class="client-redirect">{{ 'OAuth2_AuthorizeRedirectHost'|translate(redirectHost) }}</div>
+                {% if isLocalRedirect %}
+                    <div class="client-redirect-warning">{{ 'OAuth2_AuthorizeLocalRedirectWarning'|translate }}</div>
+                {% endif %}
+            {% endif %}
 
             <div class="user-info">
                 <div class="user-login">{{ userLogin }}</div>

@@ -113,6 +113,23 @@ describe("OAuth2Consent", function () {
         expect(await page.screenshotSelector('.card-authorize')).to.matchImage('consent_screen_metadata_document_client');
     });
 
+    it('should show the redirect host and a warning for a local redirect', async function () {
+        await page.goto('?module=OAuth2&action=authorize&response_type=code'
+            + '&client_id=' + encodeURIComponent(cimdClientId)
+            + '&redirect_uri=' + encodeURIComponent('http://localhost:49152/callback')
+            + '&code_challenge=' + 'a'.repeat(43)
+            + '&code_challenge_method=S256'
+            + '&state=uitest');
+        await page.waitForSelector('.card-authorize .client-redirect-warning', { visible: true });
+        await page.waitForNetworkIdle();
+
+        expect(await page.$eval('.card-authorize .client-redirect', function (element) {
+            return element.textContent;
+        })).to.contain('localhost');
+
+        expect(await page.screenshotSelector('.card-authorize')).to.matchImage('consent_screen_local_redirect');
+    });
+
     it('should list a metadata document client without an edit action', async function () {
         await page.goto('?module=OAuth2&action=index&idSite=1&period=day&date=2024-01-01');
         await page.waitForSelector('.oauth2-admin-list table', { visible: true });
@@ -149,5 +166,36 @@ describe("OAuth2Consent", function () {
         expect(await pausedRow.evaluate(function (tr) {
             return !!tr.querySelector('.icon-play');
         })).to.equal(true);
+    });
+
+    it('should show the right text in the delete dialog of each client', async function () {
+        async function openDeleteDialog(clientId) {
+            await page.evaluate(function (id) {
+                Array.from(document.querySelectorAll('.oauth2-admin-list tbody tr')).find(function (tr) {
+                    return tr.textContent.indexOf(id) !== -1;
+                }).querySelector('.icon-delete').click();
+            }, clientId);
+            await page.waitForSelector('.confirm-password-modal.open', { visible: true });
+            await page.waitForTimeout(500);
+
+            return page.$eval('.confirm-password-modal.open .modal-text', function (element) {
+                return { heading: !!element.querySelector('h2'), help: !!element.querySelector('p') };
+            });
+        }
+
+        async function cancelDeleteDialog() {
+            await page.evaluate(function () {
+                document.querySelector('.confirm-password-modal.open .modal-no').click();
+            });
+            await page.waitForFunction(function () {
+                return !document.querySelector('.confirm-password-modal.open');
+            });
+            await page.waitForTimeout(500);
+        }
+
+        expect(await openDeleteDialog(cimdStoredClientId)).to.deep.equal({ heading: false, help: true });
+        await cancelDeleteDialog();
+        expect(await openDeleteDialog(adminScopeClientId)).to.deep.equal({ heading: true, help: false });
+        await cancelDeleteDialog();
     });
 });

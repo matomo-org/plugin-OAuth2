@@ -34,6 +34,7 @@ use Piwik\Url;
 use Matomo\Dependencies\OAuth2\Psr\Http\Message\ResponseInterface;
 use Matomo\Dependencies\OAuth2\League\OAuth2\Server\Entities\ClientEntityInterface;
 use Matomo\Dependencies\OAuth2\League\OAuth2\Server\Exception\OAuthServerException;
+use Matomo\Dependencies\OAuth2\League\OAuth2\Server\RequestTypes\AuthorizationRequestInterface;
 
 class Controller extends ControllerAdmin
 {
@@ -224,6 +225,7 @@ class Controller extends ControllerAdmin
 
         $client = $authRequest->getClient();
         $user = $this->userModel->getUser($login);
+        $redirectHost = $this->isCimdClient($client) ? $this->getRedirectHost($authRequest) : '';
 
         $termsAndConditionUrl = '';
         $privacyPolicyUrl = '';
@@ -237,6 +239,8 @@ class Controller extends ControllerAdmin
             'clientName' => $client->getName(),
             'clientId' => $client->getIdentifier(),
             'clientHost' => $this->isCimdClient($client) ? (string) parse_url($client->getIdentifier(), PHP_URL_HOST) : '',
+            'redirectHost' => $redirectHost,
+            'isLocalRedirect' => CimdClientResolver::isLoopbackHost($redirectHost),
             'userLogin' => $login,
             'userEmail' => $user['email'] ?? '',
             'scopes' => $selectableScopes,
@@ -394,6 +398,14 @@ class Controller extends ControllerAdmin
     private function isCimdClient(ClientEntityInterface $client): bool
     {
         return $client instanceof ClientEntity && $client->type === ClientModel::TYPE_METADATA_DOCUMENT;
+    }
+
+    private function getRedirectHost(AuthorizationRequestInterface $authRequest): string
+    {
+        // a request without a redirect URI is only valid for a client that has exactly one
+        $redirectUri = $authRequest->getRedirectUri() ?? ((array) $authRequest->getClient()->getRedirectUri())[0];
+
+        return (string) parse_url($redirectUri, PHP_URL_HOST);
     }
 
     private function renderCimdClientError(CimdClientException $exception)

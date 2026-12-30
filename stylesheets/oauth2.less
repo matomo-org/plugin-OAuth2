@@ -52,7 +52,9 @@
     }
   }
 
-  .client-host {
+  .client-host,
+  .client-redirect,
+  .client-redirect-warning {
     align-self: stretch;
     color: @theme-color-text-lighter;
     margin-top: -0.5rem;
@@ -61,6 +63,11 @@
     font-size: 14px;
     line-height: 19px;
     overflow-wrap: anywhere;
+  }
+
+  .client-redirect-warning {
+    color: @theme-color-text;
+    font-weight: 600;
   }
 
   .user-info {

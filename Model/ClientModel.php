@@ -11,6 +11,7 @@ namespace Piwik\Plugins\OAuth2\Model;
 
 use Piwik\Common;
 use Piwik\Db;
+use Piwik\DbHelper;
 use Piwik\Date;
 
 class ClientModel
@@ -182,6 +183,17 @@ class ClientModel
                 self::TYPE_METADATA_DOCUMENT,
             ]
         );
+    }
+
+    /**
+     * Whether the columns of metadata document clients exist. They are missing until the update to
+     * 6.2.0 has run.
+     */
+    public function hasMetadataColumns(): bool
+    {
+        $columns = DbHelper::getTableColumns($this->table);
+
+        return isset($columns['metadata_fetched_at'], $columns['metadata_expires_at']);
     }
 
     public function countByType(string $type): int
