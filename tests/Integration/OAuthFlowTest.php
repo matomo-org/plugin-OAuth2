@@ -30,6 +30,7 @@ use Piwik\Plugins\OAuth2\Repositories\AuthCodeRepository;
 use Piwik\Plugins\OAuth2\Repositories\ClientRepository;
 use Piwik\Plugins\OAuth2\Repositories\RefreshTokenRepository;
 use Piwik\Plugins\OAuth2\Repositories\ScopeRepository;
+use Piwik\Plugins\OAuth2\Service\AuthorizationServerMetadata;
 use Piwik\Plugins\OAuth2\Service\ServerFactory;
 use Piwik\Plugins\OAuth2\SystemSettings;
 use Piwik\Plugins\OAuth2\tests\Fixtures\OAuth2Fixture;
@@ -66,7 +67,8 @@ class OAuthFlowTest extends \Piwik\Tests\Framework\TestCase\IntegrationTestCase
             StaticContainer::get(ScopeRepository::class),
             StaticContainer::get(AuthCodeRepository::class),
             StaticContainer::get(RefreshTokenRepository::class),
-            new SystemSettings()
+            new SystemSettings(),
+            StaticContainer::get(AuthorizationServerMetadata::class)
         );
         $this->authCodeModel = new AuthCodeModel();
     }

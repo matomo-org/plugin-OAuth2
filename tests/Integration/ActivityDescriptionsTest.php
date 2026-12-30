@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\OAuth2\tests\Integration;
 
 use Piwik\Container\StaticContainer;
+use Piwik\Plugins\OAuth2\Activity\AddCimdClient;
 use Piwik\Plugins\OAuth2\Activity\AuthorizeClient;
 use Piwik\Plugins\OAuth2\Activity\CreateClient;
 use Piwik\Plugins\OAuth2\Activity\DeleteClient;
@@ -171,6 +172,7 @@ class ActivityDescriptionsTest extends \Piwik\Tests\Framework\TestCase\Integrati
             [RotateSecret::class, [], 'rotated secret for OAuth 2.0 client "' . $label . '"'],
             [SetClientActive::class, ['client' => $this->client(true)], 'resumed OAuth 2.0 client "' . $label . '"'],
             [SetClientActive::class, ['client' => $this->client(false)], 'paused OAuth 2.0 client "' . $label . '"'],
+            [AddCimdClient::class, [], 'added OAuth 2.0 client "' . $label . '" from its client metadata document'],
         ];
     }
 

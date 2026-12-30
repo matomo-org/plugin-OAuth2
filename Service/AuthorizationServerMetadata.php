@@ -29,6 +29,8 @@ class AuthorizationServerMetadata
      */
     public const WELL_KNOWN_PATH = '/.well-known/oauth-authorization-server';
 
+    private const CLEAN_ROUTE_PATTERN = '~/oauth2/(authorize|token)/?$~';
+
     public function __construct(
         private SystemSettings $settings,
         private ScopeRepository $scopeRepository
@@ -42,7 +44,7 @@ class AuthorizationServerMetadata
      */
     public function build(?string $issuer = null): array
     {
-        $issuer = $issuer ?? $this->getIssuerFromCurrentRequest();
+        $issuer = $issuer ?? $this->getIssuer();
         $baseUrl = $issuer . '/';
 
         $authorizationCodeEnabled = (bool) $this->settings->enableAuthorizationCode->getValue();
@@ -77,6 +79,21 @@ class AuthorizationServerMetadata
         $metadata['grant_types_supported'] = $grantTypes;
         $metadata['token_endpoint_auth_methods_supported'] = ['client_secret_basic', 'client_secret_post'];
 
+        if ($authorizationCodeEnabled || $refreshTokensEnabled) {
+            $metadata['token_endpoint_auth_methods_supported'][] = 'none';
+        }
+
+        if ($authorizationCodeEnabled) {
+            $metadata['authorization_response_iss_parameter_supported'] = true;
+
+            if (
+                $this->settings->enableClientMetadataDocuments->getValue()
+                && !empty(SystemSettings::normalizeHosts($this->settings->clientMetadataDocumentHosts->getValue()))
+            ) {
+                $metadata['client_id_metadata_document_supported'] = true;
+            }
+        }
+
         /**
          * Triggered after the OAuth 2.0 Authorization Server Metadata document (RFC 8414) is built.
          *
@@ -87,7 +104,8 @@ class AuthorizationServerMetadata
          *
          * Other plugins (e.g. an MCP or AI integration) can use this to add or override fields,
          * such as `registration_endpoint`, `introspection_endpoint`, `revocation_endpoint`,
-         * `jwks_uri`, or any custom discovery metadata.
+         * `jwks_uri`, or any custom discovery metadata. Listeners must not change `issuer`: the
+         * `iss` parameter of authorization responses always uses the issuer of the Matomo URL.
          *
          * @param array &$metadata The JSON-serializable metadata document.
          */
@@ -96,7 +114,10 @@ class AuthorizationServerMetadata
         return $metadata;
     }
 
-    private function getIssuerFromCurrentRequest(): string
+    /**
+     * Returns the issuer for the current request, also sent as `iss` in authorization responses.
+     */
+    public function getIssuer(): string
     {
         $currentUrl = Url::getCurrentUrlWithoutQueryString();
 
@@ -108,6 +129,11 @@ class AuthorizationServerMetadata
         // and resolves the host and any subdirectory automatically.
         if (strpos($currentUrl, self::WELL_KNOWN_PATH) !== false) {
             return rtrim(str_replace(self::WELL_KNOWN_PATH, '', $currentUrl), '/');
+        }
+
+        // Requested through one of the optional clean routes, by a rewrite that keeps the original path.
+        if (preg_match(self::CLEAN_ROUTE_PATTERN, $currentUrl) === 1) {
+            return (string) preg_replace(self::CLEAN_ROUTE_PATTERN, '', $currentUrl);
         }
 
         // Requested as index.php?module=OAuth2&action=metadata, either directly or through a

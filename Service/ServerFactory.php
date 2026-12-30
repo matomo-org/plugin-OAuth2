@@ -36,7 +36,8 @@ class ServerFactory
         private ScopeRepository $scopeRepository,
         private AuthCodeRepository $authCodeRepository,
         private RefreshTokenRepository $refreshTokenRepository,
-        private SystemSettings $settings
+        private SystemSettings $settings,
+        private AuthorizationServerMetadata $metadata
     ) {
     }
 
@@ -63,7 +64,8 @@ class ServerFactory
                 $this->authCodeRepository,
                 $this->refreshTokenRepository,
                 $this->getAuthCodeTtl(),
-                $refreshTokensEnabled
+                $refreshTokensEnabled,
+                $this->metadata->getIssuer()
             );
             if ($refreshTokensEnabled) {
                 $grant->setRefreshTokenTTL($refreshTokenTtl);

@@ -402,6 +402,9 @@ class OAuth2 extends Plugin
         $translationKeys[] = 'UsersManager_PrivWrite';
         $translationKeys[] = 'UsersManager_PrivAdmin';
         $translationKeys[] = 'OAuth2_AdminClientDescriptionAdditionalHelpText';
+        $translationKeys[] = 'OAuth2_AdminCimd';
+        $translationKeys[] = 'OAuth2_AdminDeleteCimdHelp';
+        $translationKeys[] = 'OAuth2_AdminMetadataFetchedAt';
     }
 
     public function getTablesInstalled(&$allTablesInstalled)
@@ -442,6 +445,8 @@ class OAuth2 extends Plugin
             created_at DATETIME NOT NULL,
             updated_at DATETIME NOT NULL,
             last_used_at DATETIME NULL,
+            metadata_fetched_at DATETIME NULL,
+            metadata_expires_at DATETIME NULL,
             PRIMARY KEY (client_id),
             INDEX idx_oauth2_client_owner (owner_login)"
         );
